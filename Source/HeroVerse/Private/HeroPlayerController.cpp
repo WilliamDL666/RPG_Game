@@ -1,0 +1,718 @@
+#include "HeroPlayerController.h"
+
+#include "CityInfo.h"
+#include "EnhancedInputComponent.h"
+#include "EngineUtils.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Hero_Prime.h"
+#include "HeroHUD.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
+#include "HeroLocale.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Hero_Brute.h"
+#include "Hero_Flyer.h"
+#include "Hero_Swinger.h"
+#include "GameFramework/PlayerStart.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
+
+AHeroPlayerController::AHeroPlayerController()
+{
+	Roster = {
+		AHero_Prime::StaticClass(),
+		AHero_Flyer::StaticClass(),
+		AHero_Brute::StaticClass(),
+	};
+}
+
+void AHeroPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	HeroStates.SetNum(Roster.Num());
+	for (int32 i = 0; i < Roster.Num(); ++i)
+	{
+		if (Roster[i])
+		{
+			const AHeroCharacter* CDO = Roster[i]->GetDefaultObject<AHeroCharacter>();
+			HeroStates[i].Health = CDO->MaxHealth;
+			// Rage starts empty; energy starts full.
+			HeroStates[i].Energy = CDO->EnergyRegenPerSecond > 0.f ? CDO->MaxEnergy : 0.f;
+		}
+	}
+
+	int32 StartHero = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("StartHero="), StartHero))
+	{
+		PendingStartHero = StartHero - 1;
+	}
+	LoadLoadout();
+
+	FString Script;
+	if (FParse::Value(FCommandLine::Get(), TEXT("HvScript="), Script))
+	{
+		TArray<FString> Steps;
+		Script.ParseIntoArray(Steps, TEXT("|"));
+		for (const FString& Step : Steps)
+		{
+			FString When, Command;
+			if (Step.Split(TEXT("="), &When, &Command))
+			{
+				DebugScript.Emplace(FCString::Atof(*When), Command);
+			}
+		}
+	}
+
+	CreateInputAssets();
+	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			Subsystem->AddMappingContext(MappingContext, 0);
+		}
+	}
+}
+
+void AHeroPlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+
+	if (InPawn)
+	{
+		const int32 Found = Roster.IndexOfByKey(InPawn->GetClass());
+		if (Found != INDEX_NONE)
+		{
+			CurrentHeroIndex = Found;
+			if (Found == FormBase)
+			{
+				LoadLoadout();
+				CastChecked<AHeroCharacter>(InPawn)->SetLoadout(Loadout);
+			}
+		}
+	}
+}
+
+AHeroCharacter* AHeroPlayerController::GetHero() const
+{
+	return Cast<AHeroCharacter>(GetPawn());
+}
+
+void AHeroPlayerController::SwitchToHero(int32 Index)
+{
+	DoSwitch(Index, false);
+}
+
+const AHeroCharacter* AHeroPlayerController::GetBaseHeroDefaults() const
+{
+	return Roster.IsValidIndex(FormBase) && Roster[FormBase] ? Roster[FormBase]->GetDefaultObject<AHeroCharacter>() : nullptr;
+}
+
+bool AHeroPlayerController::RequestTransform(int32 Form)
+{
+	const AHeroCharacter* Hero = GetHero();
+	if (!Hero || Hero->IsDead() || Form == CurrentHeroIndex || !Roster.IsValidIndex(Form) || PendingForm != INDEX_NONE)
+	{
+		return false;
+	}
+	PendingForm = Form;
+	return true;
+}
+
+void AHeroPlayerController::RevertForm()
+{
+	if (CurrentHeroIndex != FormBase && GetWorld()->GetTimeSeconds() - LastSwitchTime > 1.f)
+	{
+		RequestTransform(FormBase);
+	}
+}
+
+void AHeroPlayerController::OnHeroDowned(AHeroCharacter* Hero)
+{
+	// One hero, one life bar: going down in any form sends you back to the start as yourself.
+	if (CurrentHeroIndex != FormBase)
+	{
+		DoSwitch(FormBase, true);
+	}
+	Respawn();
+}
+
+void AHeroPlayerController::Respawn()
+{
+	for (int32 i = 0; i < Roster.Num(); ++i)
+	{
+		HeroStates[i].Health = Roster[i]->GetDefaultObject<AHeroCharacter>()->MaxHealth;
+	}
+	FVector Start(0.f, 0.f, 200.f);
+	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+	{
+		Start = It->GetActorLocation();
+		break;
+	}
+	if (AHeroCharacter* Hero = GetHero())
+	{
+		Hero->TeleportTo(Start, FRotator::ZeroRotator);
+		Hero->GetCharacterMovement()->StopMovementImmediately();
+		Hero->Health = Hero->MaxHealth;
+		Hero->SetInvulnerable(2.f);
+	}
+	LastSwitchTime = GetWorld()->GetTimeSeconds();
+}
+
+void AHeroPlayerController::DoSwitch(int32 Index, bool bForced)
+{
+	if (!Roster.IsValidIndex(Index) || !Roster[Index] || Index == CurrentHeroIndex)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	const float Now = World->GetTimeSeconds();
+	AHeroCharacter* OldHero = GetHero();
+	if (!OldHero || (!bForced && (Now - LastSwitchTime < SwitchCooldown || OldHero->IsDead())))
+	{
+		return;
+	}
+
+	if (HeroStates.IsValidIndex(CurrentHeroIndex) && !OldHero->IsDead())
+	{
+		HeroStates[CurrentHeroIndex] = OldHero->SaveState();
+	}
+
+	// Step off walls before spawning, and never hand a walker the flyer's top speed.
+	// Forms differ a lot in height (the mech is four times the hero): keep the feet where they were.
+	const float OldHalfHeight = OldHero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const UCapsuleComponent* NewCapsule = Roster[Index]->GetDefaultObject<AHeroCharacter>()->GetCapsuleComponent();
+	const float NewHalfHeight = NewCapsule->GetUnscaledCapsuleHalfHeight() * NewCapsule->GetRelativeScale3D().Z;
+	const FVector NewHeroLocation = OldHero->GetActorLocation() + OldHero->GetSwitchSafetyOffset() + FVector(0.f, 0.f, NewHalfHeight - OldHalfHeight + 5.f);
+	const FTransform SpawnTransform(FRotator(0.f, OldHero->GetActorRotation().Yaw, 0.f), NewHeroLocation);
+	const FVector Velocity = OldHero->GetVelocity().GetClampedToMaxSize(MaxInheritedSpeed);
+	const bool bWasAirborne = !OldHero->GetCharacterMovement()->IsMovingOnGround();
+	const FRotator SavedControlRotation = GetControlRotation();
+	const float HealthFraction = FMath::Max(0.f, OldHero->Health / OldHero->MaxHealth);
+	const int32 OldIndex = CurrentHeroIndex;
+
+	// Get the old hero out of the way so the new one can spawn in the exact same spot.
+	OldHero->SetActorEnableCollision(false);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AHeroCharacter* NewHero = World->SpawnActor<AHeroCharacter>(Roster[Index], SpawnTransform, Params);
+	if (!NewHero)
+	{
+		OldHero->SetActorEnableCollision(true);
+		return;
+	}
+
+	Possess(NewHero);
+	// Possess snaps the camera to the pawn's facing; keep where the player was looking.
+	SetControlRotation(SavedControlRotation);
+	OldHero->Destroy();
+
+	CurrentHeroIndex = Index;
+	LastSwitchTime = Now;
+	// Same person in a different shape: health carries over as a fraction.
+	HeroStates[Index].Health = HealthFraction * NewHero->MaxHealth;
+	NewHero->OnSwitchedIn(HeroStates[Index], Velocity, bWasAirborne);
+	if (Index == FormBase)
+	{
+		NewHero->SetLoadout(Loadout);
+	}
+	NewHero->PlayTransformIn(OldIndex);
+}
+
+// ---------------------------------------------------------------------------
+// Power loadout
+
+void AHeroPlayerController::LoadLoadout()
+{
+	if (bLoadoutLoaded)
+	{
+		return;
+	}
+	bLoadoutLoaded = true;
+	const AHeroCharacter* Base = GetBaseHeroDefaults();
+	Loadout = Base ? Base->Loadout : TArray<int32>();
+	Loadout.SetNum(4);
+
+	FString Saved;
+	TArray<FString> Parts;
+	if (FParse::Value(FCommandLine::Get(), TEXT("Loadout="), Saved) || GConfig->GetString(TEXT("HeroVerse"), TEXT("Loadout"), Saved, GGameUserSettingsIni))
+	{
+		Saved.ParseIntoArray(Parts, TEXT(","));
+	}
+	for (int32 i = 0; i < 4 && i < Parts.Num() && Base; ++i)
+	{
+		const int32 Index = FCString::Atoi(*Parts[i]);
+		if (Base->Abilities.IsValidIndex(Index))
+		{
+			Loadout[i] = Index;
+		}
+	}
+}
+
+void AHeroPlayerController::AssignPower(int32 Slot, int32 AbilityIndex)
+{
+	const AHeroCharacter* Base = GetBaseHeroDefaults();
+	if (!Loadout.IsValidIndex(Slot) || !Base || !Base->Abilities.IsValidIndex(AbilityIndex))
+	{
+		return;
+	}
+	const int32 Other = Loadout.IndexOfByKey(AbilityIndex);
+	if (Other != INDEX_NONE)
+	{
+		Loadout[Other] = Loadout[Slot];
+	}
+	Loadout[Slot] = AbilityIndex;
+	MenuSelection = INDEX_NONE;
+
+	GConfig->SetString(TEXT("HeroVerse"), TEXT("Loadout"),
+		*FString::JoinBy(Loadout, TEXT(","), [](int32 Index) { return FString::FromInt(Index); }), GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+
+	if (AHeroCharacter* Hero = GetHero(); Hero && CurrentHeroIndex == FormBase)
+	{
+		Hero->SetLoadout(Loadout);
+	}
+}
+
+void AHeroPlayerController::TogglePowerMenu()
+{
+	bMenuOpen = !bMenuOpen;
+	MenuSelection = INDEX_NONE;
+	// The world crawls while you choose.
+	UGameplayStatics::SetGlobalTimeDilation(this, bMenuOpen ? 0.05f : 1.f);
+	bShowMouseCursor = bMenuOpen;
+	if (bMenuOpen)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(Mode);
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void AHeroPlayerController::OnLanguage()
+{
+	HeroLocale::Toggle();
+}
+
+void AHeroPlayerController::OnViewToggle()
+{
+	if (AHeroCharacter* Hero = GetHero())
+	{
+		Hero->HandleViewToggle();
+	}
+}
+
+void AHeroPlayerController::HvArm(float Length)
+{
+	if (AHeroCharacter* Hero = GetHero())
+	{
+		Hero->GetCameraBoom()->TargetArmLength = Length;
+	}
+}
+
+void AHeroPlayerController::HvAct(const FString& What)
+{
+	AHeroCharacter* Hero = GetHero();
+	if (!Hero)
+	{
+		return;
+	}
+	if (What == TEXT("attack")) { Hero->HandleAttack(); }
+	else if (What == TEXT("dive")) { Hero->HandleDive(true); }
+	else if (What == TEXT("zip")) { Hero->HandleZip(); }
+	else if (What == TEXT("move")) { Hero->HandleAbilityPressed(); }
+	else if (What == TEXT("jump")) { Hero->HandleJumpPressed(); }
+	else if (What == TEXT("charge")) { Hero->UltimateCharge = 100.f; }
+}
+
+void AHeroPlayerController::HvPower(int32 Slot)
+{
+	ActivateAbility(Slot);
+}
+
+void AHeroPlayerController::RunDebugScript()
+{
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	while (DebugScript.Num() > 0 && Now >= DebugScript[0].Key)
+	{
+		const FString Command = DebugScript[0].Value;
+		DebugScript.RemoveAt(0);
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: script %s"), *Command);
+		ConsoleCommand(Command);
+	}
+}
+
+void AHeroPlayerController::ActivateAbility(int32 Slot)
+{
+	AHeroCharacter* Hero = GetHero();
+	if (bMenuOpen)
+	{
+		// In the menu the keys bind instead of fire: the picked power, or the one under the cursor.
+		int32 Card = INDEX_NONE, HoverSlot = INDEX_NONE;
+		if (const AHeroHUD* HUD = Cast<AHeroHUD>(GetHUD()))
+		{
+			HUD->GetMenuHover(Card, HoverSlot);
+		}
+		AssignPower(Slot, MenuSelection != INDEX_NONE ? MenuSelection : Card);
+		return;
+	}
+	if (Hero)
+	{
+		const int32 Index = Hero->GetLoadoutAbility(Slot);
+		if (Hero->TryActivateAbility(Slot) && Index != INDEX_NONE)
+		{
+			PowersUsedMask |= 1ull << FMath::Min(63, CurrentHeroIndex * 16 + Index);
+		}
+	}
+}
+
+void AHeroPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (AHeroCharacter* Hero = GetHero(); Hero && !Hero->IsDead() && Now - Hero->GetLastDamageTime() > RegenDelay)
+	{
+		Hero->Health = FMath::Min(Hero->MaxHealth, Hero->Health + Hero->MaxHealth * RegenPerSecond * DeltaTime);
+	}
+
+	RunDebugScript();
+	if (PendingForm != INDEX_NONE)
+	{
+		const int32 Form = PendingForm;
+		PendingForm = INDEX_NONE;
+		DoSwitch(Form, true);
+	}
+
+	if (PendingStartHero != INDEX_NONE && GetHero())
+	{
+		SwitchToHero(PendingStartHero);
+		PendingStartHero = INDEX_NONE;
+	}
+	UpdateObjectives();
+	UpdateFallRecovery();
+}
+
+void AHeroPlayerController::UpdateFallRecovery()
+{
+	AHeroCharacter* Hero = GetHero();
+	if (!Hero || Hero->IsDead())
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Here = Hero->GetActorLocation();
+	const UCharacterMovementComponent* Move = Hero->GetCharacterMovement();
+	if (Now >= NextSafeGroundSample && Move->IsMovingOnGround() && Move->CurrentFloor.HitResult.GetActor()
+		&& !Move->CurrentFloor.HitResult.GetActor()->IsA<APawn>())
+	{
+		NextSafeGroundSample = Now + 0.5f;
+		if (!bHasSafeGround)
+		{
+			StreetZ = Here.Z;
+		}
+		LastSafeGround = Here;
+		bHasSafeGround = true;
+	}
+	if (!bHasSafeGround)
+	{
+		return;
+	}
+
+	bool bLost = Here.Z < StreetZ - 2500.f;
+	if (UCityInfo* City = GetWorld()->GetSubsystem<UCityInfo>())
+	{
+		const FBox Bounds = City->GetCityBounds();
+		bLost |= Bounds.IsValid && !Bounds.ExpandBy(FVector(3000.f, 3000.f, 1e6f)).IsInsideXY(Here);
+	}
+	if (bLost)
+	{
+		Hero->TeleportTo(LastSafeGround + FVector(0.f, 0.f, 50.f), Hero->GetActorRotation());
+		Hero->GetCharacterMovement()->StopMovementImmediately();
+		Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		LastSwitchTime = Now; // reuse the switch flash as a blink
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: fell out of the city, recovered at %s"), *LastSafeGround.ToString());
+	}
+}
+
+int32 AHeroPlayerController::GetPowersUsedCount() const
+{
+	return FMath::CountBits(PowersUsedMask);
+}
+
+bool AHeroPlayerController::GetTowerWaypoint(FVector& OutLocation) const
+{
+	UCityInfo* City = GetWorld()->GetSubsystem<UCityInfo>();
+	return City && City->GetTallestRoof(OutLocation);
+}
+
+void AHeroPlayerController::UpdateObjectives()
+{
+	const APawn* MyPawn = GetPawn();
+	if (!MyPawn)
+	{
+		return;
+	}
+
+	const FVector Location = MyPawn->GetActorLocation();
+	if (bHasLastPawnLocation)
+	{
+		// Ignore jumps bigger than 20 m in a frame (respawns, teleports).
+		const float Step = FVector::Dist(Location, LastPawnLocation);
+		if (Step < 2000.f)
+		{
+			DistanceTravelled += Step;
+		}
+	}
+	LastPawnLocation = Location;
+	bHasLastPawnLocation = true;
+
+	FVector Roof;
+	if (!bReachedTower && GetTowerWaypoint(Roof))
+	{
+		bReachedTower = FVector::Dist2D(Location, Roof) < 2500.f && Location.Z > Roof.Z - 200.f;
+	}
+}
+
+namespace
+{
+	UInputAction* MakeAction(UObject* Outer, const TCHAR* Name, EInputActionValueType Type)
+	{
+		UInputAction* Action = NewObject<UInputAction>(Outer, Name);
+		Action->ValueType = Type;
+		return Action;
+	}
+
+	void MapKey(UInputMappingContext* Context, UInputAction* Action, const FKey& Key, bool bSwizzle = false, bool bNegateX = false, bool bNegateY = false)
+	{
+		FEnhancedActionKeyMapping& Mapping = Context->MapKey(Action, Key);
+		if (bSwizzle)
+		{
+			// Default swizzle order YXZ: a 1D key becomes the Y axis.
+			Mapping.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(Context));
+		}
+		if (bNegateX || bNegateY)
+		{
+			UInputModifierNegate* Negate = NewObject<UInputModifierNegate>(Context);
+			Negate->bX = bNegateX;
+			Negate->bY = bNegateY;
+			Negate->bZ = false;
+			Mapping.Modifiers.Add(Negate);
+		}
+	}
+}
+
+void AHeroPlayerController::CreateInputAssets()
+{
+	if (MappingContext)
+	{
+		return;
+	}
+
+	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Hero"));
+	MoveAction = MakeAction(this, TEXT("IA_Move"), EInputActionValueType::Axis2D);
+	LookAction = MakeAction(this, TEXT("IA_Look"), EInputActionValueType::Axis2D);
+	JumpAction = MakeAction(this, TEXT("IA_Jump"), EInputActionValueType::Boolean);
+	SprintAction = MakeAction(this, TEXT("IA_Sprint"), EInputActionValueType::Boolean);
+	AbilityAction = MakeAction(this, TEXT("IA_Ability"), EInputActionValueType::Boolean);
+	DescendAction = MakeAction(this, TEXT("IA_Descend"), EInputActionValueType::Boolean);
+	RevertAction = MakeAction(this, TEXT("IA_Revert"), EInputActionValueType::Boolean);
+	MenuAction = MakeAction(this, TEXT("IA_PowerMenu"), EInputActionValueType::Boolean);
+	LanguageAction = MakeAction(this, TEXT("IA_Language"), EInputActionValueType::Boolean);
+	ViewAction = MakeAction(this, TEXT("IA_View"), EInputActionValueType::Boolean);
+	AttackAction = MakeAction(this, TEXT("IA_Attack"), EInputActionValueType::Boolean);
+	DiveAction = MakeAction(this, TEXT("IA_Dive"), EInputActionValueType::Boolean);
+	ZipAction = MakeAction(this, TEXT("IA_Zip"), EInputActionValueType::Boolean);
+
+	// Keyboard & mouse
+	MapKey(MappingContext, MoveAction, EKeys::W, true);
+	MapKey(MappingContext, MoveAction, EKeys::S, true, false, true);
+	MapKey(MappingContext, MoveAction, EKeys::D);
+	MapKey(MappingContext, MoveAction, EKeys::A, false, true);
+	MapKey(MappingContext, LookAction, EKeys::Mouse2D, false, false, true);
+	MapKey(MappingContext, JumpAction, EKeys::SpaceBar);
+	MapKey(MappingContext, SprintAction, EKeys::LeftShift);
+	MapKey(MappingContext, AbilityAction, EKeys::RightMouseButton);
+	MapKey(MappingContext, DescendAction, EKeys::LeftControl);
+	MapKey(MappingContext, MenuAction, EKeys::Tab);
+	MapKey(MappingContext, RevertAction, EKeys::V);
+	MapKey(MappingContext, LanguageAction, EKeys::L);
+	MapKey(MappingContext, ViewAction, EKeys::C);
+	MapKey(MappingContext, ViewAction, EKeys::Gamepad_RightThumbstick);
+	MapKey(MappingContext, AttackAction, EKeys::LeftMouseButton);
+	MapKey(MappingContext, DiveAction, EKeys::X);
+	MapKey(MappingContext, ZipAction, EKeys::MiddleMouseButton);
+
+	// Gamepad
+	MapKey(MappingContext, MoveAction, EKeys::Gamepad_Left2D);
+	MapKey(MappingContext, LookAction, EKeys::Gamepad_Right2D, false, false, true);
+	MapKey(MappingContext, JumpAction, EKeys::Gamepad_FaceButton_Bottom);
+	MapKey(MappingContext, SprintAction, EKeys::Gamepad_LeftThumbstick);
+	MapKey(MappingContext, AbilityAction, EKeys::Gamepad_RightTriggerAxis);
+	MapKey(MappingContext, DescendAction, EKeys::Gamepad_FaceButton_Right);
+	MapKey(MappingContext, AttackAction, EKeys::Gamepad_RightShoulder);
+	MapKey(MappingContext, DiveAction, EKeys::Gamepad_LeftTriggerAxis);
+	MapKey(MappingContext, ZipAction, EKeys::Gamepad_LeftShoulder);
+	MapKey(MappingContext, MenuAction, EKeys::Gamepad_Special_Left);
+	MapKey(MappingContext, RevertAction, EKeys::Gamepad_DPad_Down);
+
+	// Q E R T, plus gamepad X / Y for the first two.
+	const FKey AbilityKeys[] = { EKeys::Q, EKeys::E, EKeys::R, EKeys::T };
+	const FKey AbilityPadKeys[] = { EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top, EKeys::Invalid, EKeys::Invalid };
+	for (int32 i = 0; i < UE_ARRAY_COUNT(AbilityKeys); ++i)
+	{
+		UInputAction* Action = MakeAction(this, *FString::Printf(TEXT("IA_HeroAbility%d"), i + 1), EInputActionValueType::Boolean);
+		MapKey(MappingContext, Action, AbilityKeys[i]);
+		if (AbilityPadKeys[i].IsValid())
+		{
+			MapKey(MappingContext, Action, AbilityPadKeys[i]);
+		}
+		HeroAbilityActions.Add(Action);
+	}
+}
+
+void AHeroPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	CreateInputAssets();
+
+	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!Input)
+	{
+		UE_LOG(LogTemp, Error, TEXT("HeroVerse needs EnhancedInputComponent as the default input component class."));
+		return;
+	}
+
+	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AHeroPlayerController::OnMove);
+	Input->BindAction(MoveAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnMove);
+	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AHeroPlayerController::OnLook);
+	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnJumpStarted);
+	Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnJumpCompleted);
+	Input->BindAction(SprintAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnSprintStarted);
+	Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnSprintCompleted);
+	Input->BindAction(AbilityAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnAbilityStarted);
+	Input->BindAction(AbilityAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnAbilityCompleted);
+	Input->BindAction(DescendAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnDescendStarted);
+	Input->BindAction(DescendAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnDescendCompleted);
+	Input->BindAction(RevertAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnRevert);
+	Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnMenu);
+	Input->BindAction(LanguageAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnLanguage);
+	Input->BindAction(ViewAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnViewToggle);
+	Input->BindAction(HeroAbilityActions[0], ETriggerEvent::Started, this, &AHeroPlayerController::OnAbility1);
+	Input->BindAction(HeroAbilityActions[1], ETriggerEvent::Started, this, &AHeroPlayerController::OnAbility2);
+	Input->BindAction(HeroAbilityActions[2], ETriggerEvent::Started, this, &AHeroPlayerController::OnAbility3);
+	Input->BindAction(HeroAbilityActions[3], ETriggerEvent::Started, this, &AHeroPlayerController::OnAbility4);
+	Input->BindAction(AttackAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnAttack);
+	Input->BindAction(DiveAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnDiveStarted);
+	Input->BindAction(DiveAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnDiveCompleted);
+	Input->BindAction(ZipAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnZip);
+}
+
+void AHeroPlayerController::OnMove(const FInputActionValue& Value)
+{
+	if (AHeroCharacter* Hero = GetHero())
+	{
+		Hero->HandleMove(bMenuOpen ? FVector2D::ZeroVector : Value.Get<FVector2D>());
+	}
+}
+
+void AHeroPlayerController::OnLook(const FInputActionValue& Value)
+{
+	if (bMenuOpen)
+	{
+		return;
+	}
+	const FVector2D Look = Value.Get<FVector2D>();
+	AddYawInput(Look.X);
+	AddPitchInput(Look.Y);
+}
+
+void AHeroPlayerController::OnJumpStarted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleJumpPressed(); }
+}
+
+void AHeroPlayerController::OnJumpCompleted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleJumpReleased(); }
+}
+
+void AHeroPlayerController::OnSprintStarted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleSprint(true); }
+}
+
+void AHeroPlayerController::OnSprintCompleted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleSprint(false); }
+}
+
+void AHeroPlayerController::OnAbilityStarted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleAbilityPressed(); }
+}
+
+void AHeroPlayerController::OnAbilityCompleted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleAbilityReleased(); }
+}
+
+void AHeroPlayerController::OnDescendStarted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleDescend(true); }
+}
+
+void AHeroPlayerController::OnDescendCompleted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleDescend(false); }
+}
+
+void AHeroPlayerController::OnAttack()
+{
+	if (bMenuOpen)
+	{
+		// Click a power to pick it, then a key slot to bind it there.
+		int32 Card = INDEX_NONE, Slot = INDEX_NONE;
+		if (const AHeroHUD* HUD = Cast<AHeroHUD>(GetHUD()))
+		{
+			HUD->GetMenuHover(Card, Slot);
+		}
+		if (Card != INDEX_NONE)
+		{
+			MenuSelection = Card;
+		}
+		else if (Slot != INDEX_NONE && MenuSelection != INDEX_NONE)
+		{
+			AssignPower(Slot, MenuSelection);
+		}
+		return;
+	}
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleAttack(); }
+}
+
+void AHeroPlayerController::OnDiveStarted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleDive(true); }
+}
+
+void AHeroPlayerController::OnDiveCompleted()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleDive(false); }
+}
+
+void AHeroPlayerController::OnZip()
+{
+	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleZip(); }
+}

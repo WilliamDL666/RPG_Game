@@ -1,0 +1,24 @@
+﻿# Unreal build output and caches
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+.vscode/
+*.sln
+*.VC.db
+*.opensdf
+*.sdf
+*.suo
+__pycache__/
+*.pyc
+
+# Third-party marketplace packs: too big for GitHub (13 GB, files over 100 MB) and not ours to redistribute.
+# See Docs/HANDOFF_GPT.md -> "Restoring the city" for how to put them back.
+*.zip
+Content/NYC1950/
+Content/Maps/NYC_HeroCity.umap
+Content/Maps/NYC_HeroCity_BuiltData.uasset
+Content/MartialArtsFightGame/
+# Old Tripo mech import: its Anims are copies of the martial-arts pack. Rebuild with Scripts/import_hero.py (HERO_NAME=Mech).
+Content/Characters/Mech/
