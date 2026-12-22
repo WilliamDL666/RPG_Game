@@ -405,6 +405,12 @@ void AHeroPlayerController::HvAct(const FString& What)
 	else if (What == TEXT("move")) { Hero->HandleAbilityPressed(); }
 	else if (What == TEXT("jump")) { Hero->HandleJumpPressed(); }
 	else if (What == TEXT("charge")) { Hero->UltimateCharge = 100.f; }
+	else if (What == TEXT("swing")) { Hero->HandleAbilityPressed(); }
+	else if (What == TEXT("release")) { Hero->HandleAbilityReleased(); }
+	else if (What == TEXT("wall"))
+	{
+		if (AHero_Swinger* Swinger = Cast<AHero_Swinger>(Hero)) { Swinger->DebugClimbAhead(); }
+	}
 	else if (bTestClock && What==TEXT("rush")) { Hero->HandleSprint(true); Hero->HandleAttack(); Hero->HandleSprint(false); }
 	else if (bTestClock && (What==TEXT("spar") || What==TEXT("partner") || What==TEXT("receiver")))
 	{

@@ -58,6 +58,13 @@ AHero_Swinger::AHero_Swinger()
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnim(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd"));
 	WallIdleAnim = IdleAnim.Object;
 	WallMoveAnim = RunAnim.Object;
+	// Proper traversal poses when they've been imported (Scripts/import_traversal_anims.py).
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> CrawlIdle(TEXT("/Game/Characters/Hero/Anims/Trav_WallIdle"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> Crawl(TEXT("/Game/Characters/Hero/Anims/Trav_WallCrawl"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> Swing(TEXT("/Game/Characters/Hero/Anims/Trav_Swing"));
+	if (CrawlIdle.Succeeded()) { WallIdleAnim = CrawlIdle.Object; }
+	if (Crawl.Succeeded()) { WallMoveAnim = Crawl.Object; }
+	SwingAnim = Swing.Object;
 
 	WebLine = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WebLine"));
 	WebLine->SetupAttachment(RootComponent);
@@ -385,6 +392,11 @@ void AHero_Swinger::StopSwing(bool bBoost)
 	}
 	bSwinging = false;
 	HideWeb();
+	if (SwingAnim && !bClimbing)
+	{
+		ClearOverrideAnim();
+		ResetMeshTransform();
+	}
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bOrientRotationToMovement = true;
@@ -405,6 +417,22 @@ void AHero_Swinger::TickSwing(float DeltaSeconds)
 	}
 
 	RopeLength = FMath::Max(RopeLength - ReelInSpeed * DeltaSeconds, 300.f);
+
+	// Hang along the line: the body's up axis points at the anchor and it faces the way it is swinging.
+	if (SwingAnim)
+	{
+		PlayOverrideAnim(SwingAnim);
+		const FVector Up = (Anchor - GetActorLocation()).GetSafeNormal();
+		FVector Forward = FVector::VectorPlaneProject(Move->Velocity, Up).GetSafeNormal();
+		if (Forward.IsNearlyZero())
+		{
+			Forward = FVector::VectorPlaneProject(GetActorForwardVector(), Up).GetSafeNormal();
+		}
+		const FQuat Hang = FRotationMatrix::MakeFromZX(Up, Forward).ToQuat();
+		const FQuat Want = Hang * FRotator(0.f, -90.f, 0.f).Quaternion();
+		const FQuat Now = FQuat::Slerp(GetMesh()->GetComponentQuat(), Want, FMath::Clamp(DeltaSeconds * 8.f, 0.f, 1.f));
+		GetMesh()->SetWorldLocationAndRotation(GetActorLocation() + Now.RotateVector(FVector(0.f, 0.f, -96.f)), Now);
+	}
 
 	const FVector Location = GetActorLocation();
 	const FVector ToAnchor = Anchor - Location;
@@ -521,6 +549,19 @@ void AHero_Swinger::StartClimb(const FHitResult& WallHit)
 	Move->bOrientRotationToMovement = false;
 	Move->Velocity = FVector::ZeroVector;
 	SetActorRotation(FRotator(0.f, (-WallNormal).Rotation().Yaw, 0.f));
+}
+
+bool AHero_Swinger::DebugClimbAhead()
+{
+	FHitResult Hit;
+	const FVector From = GetActorLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DebugClimb), false, this);
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, From, From + GetActorForwardVector() * 400.f, ECC_Visibility, Params))
+	{
+		return false;
+	}
+	StartClimb(Hit);
+	return true;
 }
 
 void AHero_Swinger::StopClimb()

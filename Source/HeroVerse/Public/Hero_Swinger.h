@@ -30,6 +30,8 @@ public:
 	virtual void HandleZip() override;
 	virtual void HandleDive(bool bPressed) override;
 	virtual FVector GetSwitchSafetyOffset() const override;
+	/** Debug (HvAct wall): stick to the wall straight ahead, if there is one within reach. */
+	bool DebugClimbAhead();
 	virtual FString GetTraversalHint() const override { return TEXT("Hold: web swing  |  Push into walls to climb"); }
 
 protected:
@@ -84,6 +86,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Hero|Climb")
 	TObjectPtr<UAnimSequence> WallMoveAnim;
+
+	/** Hanging from the line: web arm up, legs tucked (blender_build_traversal_anims.py). */
+	UPROPERTY(EditDefaultsOnly, Category = "Hero|Swing")
+	TObjectPtr<UAnimSequence> SwingAnim;
 
 	UPROPERTY(VisibleAnywhere, Category = "Hero|Swing")
 	TObjectPtr<UStaticMeshComponent> WebLine;
