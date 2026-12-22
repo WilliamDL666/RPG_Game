@@ -99,6 +99,8 @@ void ASkyTraffic::BeginPlay()
 
 	struct FBand { float Low, High, Clearance; bool bDrones; };
 	const FBand Bands[] = {
+		{ 380.f, 520.f, 170.f, false },                  // hover cars gliding just above the street
+		{ 900.f, 1800.f, 260.f, true },                  // drones over the street, under the awnings' tops
 		{ 2500.f, 4500.f, 450.f, true },                 // drones down between the buildings
 		{ 4500.f, 8500.f, 650.f, false },                // air cars weaving through the towers
 		{ Roof + 1500.f, Roof + 5000.f, 800.f, false },  // the high skyway over everything
@@ -106,7 +108,9 @@ void ASkyTraffic::BeginPlay()
 	FRandomStream Rng(2049);
 	for (int32 Try = 0; Try < MaxLanes * 12 && Lanes.Num() < MaxLanes; ++Try)
 	{
-		const FBand& Band = Bands[Try % UE_ARRAY_COUNT(Bands)];
+		// The street bands are tight (lamp posts, signs); they get more tries than the open sky.
+		const int32 Pick = Try % (UE_ARRAY_COUNT(Bands) + 2);
+		const FBand& Band = Bands[Pick < UE_ARRAY_COUNT(Bands) ? Pick : Pick - UE_ARRAY_COUNT(Bands)];
 		FLane Lane;
 		if (!FindLane(Rng, City, Rng.FRandRange(Band.Low, Band.High), Band.Clearance, Lane))
 		{
@@ -121,9 +125,10 @@ void ASkyTraffic::BeginPlay()
 			Vehicle.Body = MakeVehicle(bDrone ? Drone : AirCar, bDrone ? 1.f : Rng.FRandRange(0.95f, 1.15f));
 			Vehicle.Lane = LaneIndex;
 			Vehicle.Along = Lane.Length * (k + Rng.FRand() * 0.6f) / Count;
-			Vehicle.Speed = bDrone ? Rng.FRandRange(900.f, 1500.f) : Rng.FRandRange(2200.f, 4200.f);
+			const bool bStreet = Band.High < 600.f;
+			Vehicle.Speed = bDrone ? Rng.FRandRange(900.f, 1500.f) : bStreet ? Rng.FRandRange(1300.f, 2200.f) : Rng.FRandRange(2200.f, 4200.f);
+			Vehicle.Sway = bStreet ? 0.f : Rng.FRandRange(30.f, 120.f);
 			Vehicle.Phase = Rng.FRand() * 10.f;
-			Vehicle.Sway = Rng.FRandRange(30.f, 120.f);
 			Vehicles.Add(Vehicle);
 		}
 	}

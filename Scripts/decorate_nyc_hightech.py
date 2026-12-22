@@ -310,5 +310,146 @@ for index, (actor, o, e) in enumerate(towers):
             placed["screens"] += 1
             break
 
+# --------------------------------------------------------------------------------------------------
+# Street level: holo kiosks along the sidewalks and small holo signs on shop walls.
+
+CYL = unreal.load_asset("/Engine/BasicShapes/Cylinder")
+pillar_mat = unreal.load_asset("/Game/HeroVerse/Materials/M_Solid")
+pillar_mi = instance("MI_KioskBody", pillar_mat, [("Color", unreal.LinearColor(0.03, 0.035, 0.045, 1))], [("Metallic", 0.85), ("Roughness", 0.3)])
+ring_mats = [strip_mats["Cyan"], strip_mats["Magenta"], strip_mats["Amber"]]
+
+
+def street_points():
+    """Outdoor ground points: floor tiles with open sky above, a few metres apart."""
+    points, cells = [], set()
+    for actor in eas.get_all_level_actors():
+        if not isinstance(actor, unreal.StaticMeshActor) or actor.actor_has_tag(TAG):
+            continue
+        mesh = actor.static_mesh_component.static_mesh
+        if not mesh or mesh.get_name() not in ("SM_Floor5M", "SM_floor_01"):
+            continue
+        o = actor.get_actor_location()
+        if abs(o.z) > 200:
+            continue
+        cell = (round(o.x / 2500), round(o.y / 2500))
+        if cell in cells:
+            continue
+        down = trace(unreal.Vector(o.x, o.y, o.z + 8000), unreal.Vector(o.x, o.y, o.z - 300), [])
+        if not down or abs(down.to_tuple()[5].z - o.z) > 60:
+            continue  # something overhead: indoors or under an awning
+        cells.add(cell)
+        points.append(down.to_tuple()[5])
+    return points
+
+
+points = street_points()
+rng.shuffle(points)
+log("%d open street points" % len(points))
+kiosks = signs = 0
+for p in points:
+    # Which way is a wall? Look round at shop-front height.
+    walls = []
+    for yaw in range(0, 360, 90):
+        d = unreal.Vector(math.cos(math.radians(yaw)), math.sin(math.radians(yaw)), 0)
+        hit = trace(p + unreal.Vector(0, 0, 350), p + unreal.Vector(0, 0, 350) + d * 1400, [])
+        if hit:
+            walls.append((hit.to_tuple()[3], d, hit.to_tuple()[5], hit.to_tuple()[7]))
+    walls.sort(key=lambda w: w[0])
+    if walls and walls[0][0] > 250 and signs < 60:
+        # A sign on the nearest wall, facing back toward the street, above the shop windows.
+        dist, d, at, normal = walls[0]
+        if abs(normal.z) < 0.2:
+            tall = rng.random() < 0.4
+            w, h = (170.0, 510.0) if tall else (420.0, 236.0)
+            spot = at + normal * 12 + unreal.Vector(0, 0, (h * 0.5 + 120) if tall else 260)
+            yaw = math.degrees(math.atan2(normal.y, normal.x))
+            place(CUBE, rng.choice(tall_screens if tall else wide_screens), spot, unreal.Vector(0.02, w / 100.0, h / 100.0), yaw=yaw, label="HoloSign")
+            signs += 1
+    if (not walls or walls[0][0] > 500) and kiosks < 28:
+        # A kiosk in the open: dark pillar, glowing base ring, a floating screen turned to the nearest wall's street.
+        yaw = rng.uniform(0, 360)
+        place(CYL, pillar_mi, p + unreal.Vector(0, 0, 130), unreal.Vector(0.32, 0.32, 2.6), label="Kiosk")
+        ring = rng.choice(ring_mats)
+        place(CYL, ring, p + unreal.Vector(0, 0, 4), unreal.Vector(1.1, 1.1, 0.04), label="KioskRing")
+        place(CYL, ring, p + unreal.Vector(0, 0, 262), unreal.Vector(0.36, 0.36, 0.05), label="KioskRing")
+        place(CUBE, rng.choice(tall_screens + wide_screens), p + unreal.Vector(0, 0, 420), unreal.Vector(0.02, 2.8, 1.6), yaw=yaw, label="KioskScreen")
+        place(CUBE, rng.choice(wide_screens), p + unreal.Vector(0, 0, 380), unreal.Vector(0.02, 1.9, 1.07), yaw=yaw + 180, label="KioskScreen")
+        kiosks += 1
+placed["street signs"] = signs
+placed["kiosks"] = kiosks
+
+# --------------------------------------------------------------------------------------------------
+# Backdrop: a ring of the pack's own towers beyond the playable city, so the skyline goes on to the horizon
+# instead of ending in a white void. Tagged Backdrop (CityInfo leaves it out of the map, bounds and minimap).
+
+BACKDROP = "Backdrop"
+for actor in eas.get_all_level_actors():
+    if actor.actor_has_tag(BACKDROP):
+        eas.destroy_actor(actor)
+city_lo = unreal.Vector(1e9, 1e9, 0)
+city_hi = unreal.Vector(-1e9, -1e9, 0)
+skyline = {}
+for actor in eas.get_all_level_actors():
+    if not isinstance(actor, unreal.StaticMeshActor) or actor.actor_has_tag(TAG):
+        continue
+    o, e = actor.get_actor_bounds(False)
+    if e.x > 50000 or e.y > 50000:
+        continue
+    city_lo = unreal.Vector(min(city_lo.x, o.x - e.x), min(city_lo.y, o.y - e.y), 0)
+    city_hi = unreal.Vector(max(city_hi.x, o.x + e.x), max(city_hi.y, o.y + e.y), 0)
+    mesh = actor.static_mesh_component.static_mesh
+    if mesh and e.z * 2 > 4000 and 800 < max(e.x, e.y) < 12000 and min(e.x, e.y) > 400:
+        skyline.setdefault(mesh.get_name(), (mesh, actor.static_mesh_component.get_materials()))
+towers_src = list(skyline.values())
+log("backdrop from %d tower meshes, city %s .. %s" % (len(towers_src), city_lo, city_hi))
+
+ground_mi = instance("MI_BackdropGround", pillar_mat, [("Color", unreal.LinearColor(0.035, 0.037, 0.04, 1))], [("Metallic", 0.0), ("Roughness", 0.85)])
+b_rng = random.Random(77)
+centre = (city_lo + city_hi) * 0.5
+half = (city_hi - city_lo) * 0.5
+ring_in, ring_out = 2500.0, 150000.0
+# Ground under the ring, a little below street level so nothing z-fights with the city's own floor.
+ground = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(centre.x, centre.y, -30), unreal.Rotator(0, 0, 0))
+ground.static_mesh_component.set_static_mesh(CUBE)
+ground.set_actor_scale3d(unreal.Vector((half.x + ring_out) * 2 / 100.0, (half.y + ring_out) * 2 / 100.0, 0.5))
+ground.static_mesh_component.set_material(0, ground_mi)
+ground.tags = [BACKDROP]
+taken = []
+count = 0
+for attempt in range(3000):
+    if count >= 420:
+        break
+    # Denser near the city, thinning out toward the horizon.
+    dist = ring_in + (ring_out - ring_in) * (b_rng.random() ** 2.2)
+    side = b_rng.random() * 4
+    if side < 1:
+        x, y = centre.x + b_rng.uniform(-half.x - dist, half.x + dist), centre.y + half.y + dist
+    elif side < 2:
+        x, y = centre.x + b_rng.uniform(-half.x - dist, half.x + dist), centre.y - half.y - dist
+    elif side < 3:
+        x, y = centre.x + half.x + dist, centre.y + b_rng.uniform(-half.y - dist, half.y + dist)
+    else:
+        x, y = centre.x - half.x - dist, centre.y + b_rng.uniform(-half.y - dist, half.y + dist)
+    mesh, mats = b_rng.choice(towers_src)
+    scale = b_rng.uniform(0.9, 1.6) * (1.0 + dist / ring_out * 0.8)
+    radius = max(mesh.get_bounds().box_extent.x, mesh.get_bounds().box_extent.y) * scale
+    if any((x - tx) ** 2 + (y - ty) ** 2 < (radius + tr + 600) ** 2 for tx, ty, tr in taken):
+        continue
+    taken.append((x, y, radius))
+    yaw = b_rng.choice([0.0, 90.0, 180.0, 270.0])
+    actor = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(x, y, 0), unreal.Rotator(0, 0, yaw))
+    comp = actor.static_mesh_component
+    comp.set_static_mesh(mesh)
+    for i, m in enumerate(mats):
+        comp.set_material(i, m)
+    actor.set_actor_scale3d(unreal.Vector(scale, scale, scale * b_rng.uniform(0.9, 1.4)))
+    # Sit it on the ground: the mesh pivot is not always at its base.
+    o, e = actor.get_actor_bounds(False)
+    actor.set_actor_location(unreal.Vector(x, y, -(o.z - e.z)), False, False)
+    comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    actor.tags = [BACKDROP]
+    count += 1
+placed["backdrop towers"] = count
+
 les.save_current_level()
 log("dressed: %s" % placed)

@@ -10,7 +10,8 @@ class UStaticMeshComponent;
 /**
  * Air traffic over the city: air cars and delivery drones flying along straight lanes. Lanes are picked at
  * BeginPlay and kept only if a sphere sweep along their whole length hits nothing, so traffic threads between the
- * towers instead of through them. Three height bands: low (between towers), mid, and high above every roof.
+ * towers instead of through them. Height bands: hover cars just over the street, drones over the street, drones
+ * between the towers, air cars mid-height, and a skyway above every roof.
  * Vehicles wrap from one end of their lane to the other out past the city edge.
  */
 UCLASS()
@@ -24,10 +25,10 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	UPROPERTY(EditAnywhere, Category = "Traffic")
-	int32 MaxLanes = 22;
+	int32 MaxLanes = 36;
 
 	UPROPERTY(EditAnywhere, Category = "Traffic")
-	int32 MaxVehicles = 70;
+	int32 MaxVehicles = 120;
 
 protected:
 	virtual void BeginPlay() override;

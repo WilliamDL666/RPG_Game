@@ -28,6 +28,10 @@ void UCityInfo::Scan()
 	float BestTop = -BIG_NUMBER;
 	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 	{
+		if (It->ActorHasTag(TEXT("Backdrop")) || It->ActorHasTag(TEXT("HiTech")))
+		{
+			continue; // scenery outside the playable city, and the city's light dressing
+		}
 		FVector Origin, Extent;
 		It->GetActorBounds(false, Origin, Extent);
 		if (Extent.GetMax() > 50000.f)

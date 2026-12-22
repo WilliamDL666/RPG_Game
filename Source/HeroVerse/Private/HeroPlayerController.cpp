@@ -341,6 +341,34 @@ void AHeroPlayerController::OnViewToggle()
 	}
 }
 
+void AHeroPlayerController::HvGoto(const FString& Tag, int32 Index, float Distance)
+{
+	TArray<AActor*> Found;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(FName(*Tag)))
+		{
+			Found.Add(*It);
+		}
+	}
+	if (!Found.IsValidIndex(Index))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("HeroVerse: HvGoto found %d actors tagged %s"), Found.Num(), *Tag);
+		return;
+	}
+	// Screens face their actor X axis; stand out in front of it at eye level and look back.
+	const AActor* Target = Found[Index];
+	FVector Facing = Target->GetActorForwardVector().GetSafeNormal2D();
+	if (Facing.IsNearlyZero())
+	{
+		Facing = FVector::ForwardVector;
+	}
+	const FVector Spot = Target->GetActorLocation() + Facing * Distance;
+	const FVector Look = Target->GetActorLocation() - Spot;
+	HvTp(Spot.X, Spot.Y, FMath::Max(Spot.Z - 150.f, 120.f), Look.Rotation().Yaw, FMath::Clamp(Look.Rotation().Pitch, -30.f, 30.f));
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: HvGoto %s %d of %d at %s"), *Tag, Index, Found.Num(), *Target->GetActorLocation().ToString());
+}
+
 void AHeroPlayerController::HvTp(float X, float Y, float Z, float Yaw, float Pitch)
 {
 	if (APawn* Mine = GetPawn())
