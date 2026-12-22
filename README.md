@@ -5,7 +5,7 @@ UE 5.6 第三人称开放世界超级英雄原型。主角可从 14 个能力里
 > 接手开发请先看 `Docs/HANDOFF_GPT.md`。仓库里没有商城资源（纽约环境包、格斗动作库），恢复方法见该文件。
 
 ## 打开
-双击 `HeroVerse.uproject`。启动关卡是 `/Game/Maps/NYC_HeroCity`，按 Play 即可。
+双击 `HeroVerse.uproject`。启动关卡是 `/Game/Maps/NYC_Modern`，按 Play 即可。
 
 ## 编译（重要）
 这台机器上 Visual Studio 的安装登记丢了（`C:\ProgramData\Microsoft\VisualStudio\Packages` 为空），UE 找不到编译器。
@@ -138,7 +138,19 @@ python E:/RPG/Scripts/make_ui_textures.py
 "F:\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" E:\RPG\HeroVerse.uproject -run=pythonscript -script="E:/RPG/Scripts/create_city_level.py"
 ```
 
-## 城市（NYC_HeroCity，默认地图）
+## 城市（NYC_Modern，默认地图）
+现代高科技纽约。底图来自现代纽约环境包（`Content/NewYorkCity`，商城资源，不在仓库里；用户本机 `E:\RPG\New York City.zip`，`python Scripts/extract_nyc_modern.py` 解压）。
+1. `Scripts/enable_nyc_nanite.py`（`HV_NANITE_ROOT=/Game/NewYorkCity`）给包里的网格开 Nanite。
+2. `Scripts/make_nyc_modern_map.py`（命令行编辑器）复制包里的地图为 `/Game/Maps/NYC_Modern`，删掉烘焙光照用的灯光，换成 Lumen 实时光照（午后阳光、天空大气、体积雾、调色），在中央街道放出生点。
+3. `python Scripts/make_holo_ads.py` 画虚构品牌的全息广告图；`Scripts/decorate_nyc_hightech.py` **必须在完整编辑器里跑**（`UnrealEditor.exe ... -ExecutePythonScript=`，命令行模式下射线检测无效），给高楼加 LED 边线、楼顶灯带、航空警示灯和朝向街道的动态全息屏。所有装饰都先用射线确认贴着真实墙面和楼顶，带 `HiTech` 标签，重跑会先清掉旧的。
+4. 空中交通：`Scripts/blender_build_vehicles.py` 建飞行汽车和送货无人机，`Scripts/import_city_vehicles.py` 导入；`ASkyTraffic`（游戏模式自动生成）开局用球形扫掠找不穿楼的航线，分低空、楼间、楼顶以上三层。
+旧的 1950 年代地图 `NYC_HeroCity` 已不再使用。
+
+## 主角装甲
+`Scripts/blender_build_hero_armor.py` 从人偶身体表面按区域裁出装甲板（头盔、面罩、面甲、胸甲、背甲、腹甲、肩甲、护臂、腰带、腿甲、护膝、护胫、战靴、发光徽记和灯条），外推加厚并保留原蒙皮权重，所以贴身且随动作变形不露缝。
+`Scripts/import_hero_armor.py` 导入为 `/Game/Characters/Hero/SKM_HeroArmor`（共用 SK_Mannequin），`AHeroCharacter::UseArmor()` 作为跟随身体姿势的子网格穿在战衣外面，主角和巨人形态都用。
+
+## 旧城市（NYC_HeroCity，已弃用）
 - 来源：1950s NYC Environment Megapack（Content/NYC1950），由 `Scripts/make_nyc_map.py` 复制 NYC_Level_WC 生成，替换为单一太阳 + 天空大气 + 实时天光 + 云 + 薄雾 + 卡通调色。
 - 运行时 `HeroGameMode` 会关掉子关卡里残留的多余太阳（Sun4_5 / Sun5 / Sun7 / Sun_Opposite3/4）。
 - `UCityInfo` 扫描大型静态网格作为建筑（约 1193 栋），给小地图、区域名、最高楼目标和刷怪落点用。

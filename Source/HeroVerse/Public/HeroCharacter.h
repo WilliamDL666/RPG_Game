@@ -307,6 +307,15 @@ protected:
 	 */
 	bool UseSuit(const FString& Hero);
 
+	/**
+	 * Constructor-only: hard armour worn over the suit, a skeletal mesh on the mannequin skeleton that copies the
+	 * body's pose (/Game/Characters/Hero/SKM_HeroArmor, from blender_build_hero_armor.py + import_hero_armor.py).
+	 */
+	bool UseArmor(const TCHAR* Path);
+
+	UPROPERTY(VisibleAnywhere, Category = "Hero|Suit")
+	TObjectPtr<USkeletalMeshComponent> Armor;
+
 	/** Constructor-only: HUD portrait /Game/UI/Portraits/T_Portrait_<Hero> and icons /Game/UI/Icons/T_Icon_<Name>, one per ability. */
 	void SetUIArt(const FString& Hero, const TArray<FString>& IconNames);
 

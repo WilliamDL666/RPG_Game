@@ -32,6 +32,7 @@ AHero_Brute::AHero_Brute()
 	GetCapsuleComponent()->SetCapsuleRadius(48.f);
 	GetMesh()->SetRelativeScale3D(FVector(1.12f, 1.12f, 1.f));
 	UseSuit(TEXT("Paragon")); // the same hero, grown: no change of skin
+	UseArmor(TEXT("/Game/Characters/Hero/SKM_HeroArmor"));
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->JumpZVelocity = 1100.f;

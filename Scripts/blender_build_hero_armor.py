@@ -1,0 +1,324 @@
+"""Builds Paragon's armour as a skinned mesh on the UE5 mannequin skeleton, worn over the painted suit.
+
+  blender.exe -b --python E:/RPG/Scripts/blender_build_hero_armor.py
+
+Every plate is cut from the mannequin's own surface: the faces of a body region are copied, pushed out along
+their normals and given thickness. So the plates fit the body exactly, and because they keep the body's skin
+weights they move with it (no gaps opening at the joints, nothing floating). Plates are split into segments by
+thin gaps for a manufactured look. Material slots: Armor_Navy, Armor_Silver, Armor_Black, Armor_Gold, Glow_Cyan.
+
+Writes SourceArt/Hero/SKM_HeroArmor.fbx (mannequin armature + armour mesh) and preview renders of the suited hero.
+"""
+import math
+import os
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+MANNY = "E:/RPG/SourceArt/Toon/SKM_Manny.fbx"
+SUITS = "E:/RPG/SourceArt/Suits"
+OUT = "E:/RPG/SourceArt/Hero"
+os.makedirs(OUT, exist_ok=True)
+
+MATERIALS = {
+    "Armor_Navy": ((0.025, 0.05, 0.13), 0.75, 0.28, 0.0),
+    "Armor_Silver": ((0.62, 0.65, 0.70), 0.95, 0.22, 0.0),
+    "Armor_Black": ((0.012, 0.014, 0.018), 0.6, 0.18, 0.0),
+    "Armor_Gold": ((0.85, 0.55, 0.16), 1.0, 0.25, 0.0),
+    "Glow_Cyan": ((0.25, 0.85, 1.0), 0.0, 0.3, 12.0),
+}
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.unit_settings.scale_length = 0.01
+bpy.ops.import_scene.fbx(filepath=MANNY)
+arm = next(o for o in scene.objects if o.type == "ARMATURE")
+body = next(o for o in scene.objects if o.type == "MESH" and o.name.endswith("LOD0"))
+for ob in list(scene.objects):
+    if ob not in (arm, body):
+        bpy.data.objects.remove(ob, do_unlink=True)
+for pb in arm.pose.bones:
+    pb.matrix_basis = Matrix.Identity(4)
+bpy.context.view_layer.update()
+P = {b.name: (arm.matrix_world @ b.head_local).copy() for b in arm.data.bones}
+
+materials = {}
+for name, (color, metal, rough, glow) in MATERIALS.items():
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*color, 1)
+    bsdf.inputs["Metallic"].default_value = metal
+    bsdf.inputs["Roughness"].default_value = rough
+    try:
+        bsdf.inputs["Coat Weight"].default_value = 0.6 if "Armor" in name else 0.0
+    except KeyError:
+        pass
+    if glow:
+        bsdf.inputs["Emission Color"].default_value = (*color, 1)
+        bsdf.inputs["Emission Strength"].default_value = glow * 0.25
+    materials[name] = m
+
+# Rest-pose world positions, normals and the dominant bone family of every body vertex.
+world = body.matrix_world
+normal_world = world.to_3x3().inverted().transposed()
+mesh = body.data
+V = np.array([tuple(world @ v.co) for v in mesh.vertices])
+group_names = {g.index: g.name for g in body.vertex_groups}
+
+
+def family(name):
+    """Fold twist and finger bones into the limb they belong to."""
+    for key in ("head", "neck", "clavicle", "upperarm", "lowerarm", "thigh", "calf", "ball", "foot", "pelvis"):
+        if key in name:
+            side = "_l" if name.endswith("_l") else "_r" if name.endswith("_r") else ""
+            return key + side
+    if name.startswith("spine"):
+        return name[:8]
+    if any(k in name for k in ("thumb", "index", "middle", "ring", "pinky", "hand")):
+        return "hand" + ("_l" if name.endswith("_l") else "_r")
+    return name
+
+
+FAM = []
+for v in mesh.vertices:
+    best = max(v.groups, key=lambda g: g.weight) if len(v.groups) else None
+    FAM.append(family(group_names[best.group]) if best else "")
+
+head_c = P["head"] + Vector((0, -1.0, 9.0))
+
+
+def side_of(x):
+    return "_l" if x > 0 else "_r"
+
+
+def along(p, a, b):
+    """0 at bone a, 1 at bone b."""
+    ab = b - a
+    return (p - a).dot(ab) / ab.length_squared
+
+
+# ---------------------------------------------------------------- Regions: face predicates over (centre, normal, families)
+def region_rules():
+    rules = []
+
+    def add(name, material, offset, thickness, test, gap=None):
+        rules.append(dict(name=name, material=material, offset=offset, thickness=thickness, test=test, gap=gap))
+
+    def face_z(c):
+        return c.z - head_c.z
+
+    # One shell over the whole head (covering the painted face), a wide visor at eye level on top of it, and a
+    # silver faceplate below the visor.
+    is_visor = lambda c, n, f: "head" in f and n.y < -0.3 and -4.6 < face_z(c) < -0.8 and abs(c.x) < 7.5
+    add("Helmet", "Armor_Black", 1.2, 0.9, lambda c, n, f: "head" in f or ("neck" in f and c.z > P["head"].z - 3))
+    add("Visor", "Glow_Cyan", 2.2, 0.5, is_visor)
+    add("Jaw", "Armor_Silver", 2.2, 0.9, lambda c, n, f: "head" in f and n.y < -0.45 and -10.5 < face_z(c) < -5.2 and abs(c.x) < 5.0)
+    add("Crest", "Armor_Silver", 1.9, 0.6, lambda c, n, f: "head" in f and abs(c.x) < 1.3 and face_z(c) > 4.0)
+
+    chest_top = P["spine_05"].z + 6
+    add("Chest", "Armor_Navy", 1.0, 1.0, lambda c, n, f: f in ("spine_04", "spine_05") and n.y < -0.15 and c.z < chest_top and c.z > P["spine_04"].z - 2,
+        gap=("z", P["spine_04"].z + 9, 0.7))
+    add("Back", "Armor_Navy", 1.0, 1.0, lambda c, n, f: f in ("spine_04", "spine_05") and n.y > 0.25 and c.z > P["spine_04"].z - 4)
+    add("Emblem", "Glow_Cyan", 2.2, 0.3, lambda c, n, f: f in ("spine_04", "spine_05") and n.y < -0.5 and abs(c.x) / 3.6 + abs(c.z - (P["spine_05"].z - 4)) / 5.0 < 1.0)
+    add("Abs", "Armor_Black", 0.8, 0.8, lambda c, n, f: f in ("spine_01", "spine_02", "spine_03") and n.y < -0.55 and abs(c.x) < 9.5,
+        gap=("z", 0.0, 0.6, 4.6))
+    add("Belt", "Armor_Silver", 0.9, 0.9, lambda c, n, f: f in ("pelvis", "spine_01") and P["pelvis"].z + 1 < c.z < P["pelvis"].z + 6)
+
+    for s in ("_l", "_r"):
+        sh, el, wr = P["upperarm" + s], P["lowerarm" + s], P["hand" + s]
+        add("Shoulder" + s, "Armor_Silver", 1.6, 1.3, lambda c, n, f, s=s, sh=sh: (f in ("clavicle" + s, "upperarm" + s))
+            and (c - sh).length < 11.5 and (n.z > -0.2), gap=None)
+        add("UpperArm" + s, "Armor_Navy", 0.9, 0.8, lambda c, n, f, s=s, sh=sh, el=el: f == "upperarm" + s and 0.35 < along(c, sh, el) < 0.85
+            and (Vector((n.x, n.y, 0)).length > 0.3) and n.x * (1 if s == "_l" else -1) > 0.1)
+        add("Gauntlet" + s, "Armor_Silver", 0.9, 1.0, lambda c, n, f, s=s, el=el, wr=wr: f == "lowerarm" + s and 0.3 < along(c, el, wr) < 0.97,
+            gap=("along", (el, wr), 0.62, 0.035))
+        add("WristLight" + s, "Glow_Cyan", 1.95, 0.25, lambda c, n, f, s=s, el=el, wr=wr: f == "lowerarm" + s and 0.88 < along(c, el, wr) < 0.93)
+        add("Knuckles" + s, "Armor_Black", 0.7, 0.6, lambda c, n, f, s=s: f == "hand" + s and n.z > 0.35)
+
+        hip, knee, ankle = P["thigh" + s], P["calf" + s], P["foot" + s]
+        out = 1 if s == "_l" else -1
+        add("ThighFront" + s, "Armor_Navy", 1.0, 1.0, lambda c, n, f, s=s, hip=hip, knee=knee: f == "thigh" + s and 0.15 < along(c, hip, knee) < 0.85 and n.y < -0.2,
+            gap=("along", (hip, knee), 0.5, 0.02))
+        add("ThighSide" + s, "Armor_Silver", 1.1, 0.9, lambda c, n, f, s=s, hip=hip, knee=knee, out=out: f == "thigh" + s
+            and 0.1 < along(c, hip, knee) < 0.75 and n.x * out > 0.55)
+        add("Knee" + s, "Armor_Silver", 1.7, 1.2, lambda c, n, f, s=s, knee=knee: f in ("thigh" + s, "calf" + s) and (c - knee).length < 8.5 and n.y < -0.25)
+        add("Shin" + s, "Armor_Navy", 1.0, 1.0, lambda c, n, f, s=s, knee=knee, ankle=ankle: f == "calf" + s and 0.18 < along(c, knee, ankle) < 0.82 and n.y < 0.0,
+            gap=("along", (knee, ankle), 0.5, 0.02))
+        add("ShinLight" + s, "Glow_Cyan", 1.65, 0.25, lambda c, n, f, s=s, knee=knee, ankle=ankle, out=out: f == "calf" + s
+            and 0.3 < along(c, knee, ankle) < 0.75 and n.x * out > 0.82)
+        add("Boot" + s, "Armor_Silver", 0.8, 0.9, lambda c, n, f, s=s, knee=knee, ankle=ankle: f in ("foot" + s, "ball" + s)
+            or (f == "calf" + s and along(c, knee, ankle) > 0.82))
+    return rules
+
+
+def in_gap(c, gap):
+    """Thin bands with the faces removed: the panel lines between plate segments."""
+    if not gap:
+        return False
+    if gap[0] == "z":
+        if len(gap) == 3:
+            return abs(c.z - gap[1]) < gap[2]
+        _, start, width, period = gap
+        return (c.z % period) < width
+    _, (a, b), at, half = gap
+    return abs(along(c, a, b) - at) < half
+
+
+parts = []
+for rule in region_rules():
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.transform(world)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    keep = []
+    for face in bm.faces:
+        c = face.calc_center_median()
+        fams = {FAM[v.index] for v in face.verts}
+        f = max(fams, key=lambda k: sum(1 for v in face.verts if FAM[v.index] == k))
+        if rule["test"](c, face.normal, f) and not in_gap(c, rule["gap"]):
+            keep.append(face)
+    if not keep:
+        print("HeroVerse: region %s is empty" % rule["name"])
+        bm.free()
+        continue
+    keep_set = set(keep)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in keep_set], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    # The cut follows the body's triangles, so its outline is ragged: relax the boundary loop a few times
+    # (each boundary vertex moves halfway to the middle of its two boundary neighbours) for clean plate edges.
+    bm.normal_update()
+    for _ in range(8):
+        moves = {}
+        for v in bm.verts:
+            if not v.is_boundary:
+                continue
+            ring = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+            if len(ring) == 2:
+                moves[v] = (ring[0].co + ring[1].co) * 0.5
+        for v, target in moves.items():
+            v.co = v.co.lerp(target, 0.5)
+    # Push out along the smoothed normals, then give the plate its thickness (outer shell + inner shell + rim).
+    bm.normal_update()
+    for v in bm.verts:
+        v.co += v.normal * rule["offset"]
+    shell = bmesh.ops.extrude_face_region(bm, geom=list(bm.faces))
+    new_verts = [e for e in shell["geom"] if isinstance(e, bmesh.types.BMVert)]
+    for v in new_verts:
+        v.co += v.normal * rule["thickness"]
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.transform(world.inverted())
+    data = bpy.data.meshes.new(rule["name"])
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.clear()
+    data.materials.append(materials[rule["material"]])
+    for poly in data.polygons:
+        poly.use_smooth = True
+        poly.material_index = 0
+    ob = bpy.data.objects.new(rule["name"], data)
+    scene.collection.objects.link(ob)
+    ob.matrix_world = body.matrix_world
+    # Copy the body's skin weights onto the plate (nearest body vertex in rest pose).
+    from mathutils.kdtree import KDTree
+    if "kd" not in globals():
+        globals()["kd"] = KDTree(len(V))
+        for i, p in enumerate(V):
+            kd.insert(Vector(p), i)
+        kd.balance()
+    for g in body.vertex_groups:
+        ob.vertex_groups.new(name=g.name)
+    for v in data.vertices:
+        p = ob.matrix_world @ v.co
+        _, index, _ = kd.find(p)
+        for g in mesh.vertices[index].groups:
+            ob.vertex_groups[g.group].add([v.index], g.weight, "REPLACE")
+    parts.append(ob)
+    print("HeroVerse: %-14s %5d faces" % (rule["name"], len(data.polygons)))
+
+# ---------------------------------------------------------------- Join, bind, export
+bpy.ops.object.select_all(action="DESELECT")
+for ob in parts:
+    ob.select_set(True)
+bpy.context.view_layer.objects.active = parts[0]
+bpy.ops.object.join()
+armor = parts[0]
+armor.name = armor.data.name = "SKM_HeroArmor"
+armor.parent = arm
+armor.matrix_parent_inverse = arm.matrix_world.inverted()
+armor.modifiers.new("Armature", "ARMATURE").object = arm
+# Weld the duplicated rim verts so the shading is smooth across each plate edge.
+print("HeroVerse: armour %d faces, slots %s" % (len(armor.data.polygons), [m.name for m in armor.data.materials]))
+
+body_visible = body
+bpy.ops.object.select_all(action="DESELECT")
+arm.select_set(True)
+armor.select_set(True)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "SKM_HeroArmor.fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
+                         apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL", add_leaf_bones=False, bake_anim=False,
+                         use_mesh_modifiers=False, mesh_smooth_type="FACE")
+print("HeroVerse: exported armour")
+
+# ---------------------------------------------------------------- Preview: the painted suit plus the armour, lit
+for slot, m in enumerate(body.data.materials):
+    path = os.path.join(SUITS, "T_Suit_Paragon_%d_D.png" % slot)
+    nt = m.node_tree
+    nt.nodes.clear()
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(path, check_existing=True)
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = 0.45
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+scene.render.engine = "CYCLES"
+scene.cycles.samples = 48
+scene.cycles.use_denoising = True
+scene.render.resolution_x, scene.render.resolution_y = 640, 900
+w = bpy.data.worlds.new("W")
+w.use_nodes = True
+w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.06, 0.08, 1)
+scene.world = w
+cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+scene.collection.objects.link(cam)
+scene.camera = cam
+cam.data.lens = 60
+arm.hide_render = True
+lights = []
+for name, energy, color in (("Key", 250000.0, (1, 0.95, 0.9)), ("Rim", 220000.0, (0.5, 0.75, 1.0)), ("Fill", 60000.0, (0.8, 0.85, 1))):
+    L = bpy.data.objects.new(name, bpy.data.lights.new(name, "AREA"))
+    L.data.energy = energy
+    L.data.size = 120
+    L.data.color = color
+    scene.collection.objects.link(L)
+    lights.append(L)
+target = Vector((0, 0, 95))
+
+
+def aim(ob, at):
+    ob.rotation_euler = (at - ob.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def shoot(name, yaw, dist=420, height=110, at=target, lens=60):
+    y = math.radians(yaw)
+    cam.data.lens = lens
+    cam.location = Vector((math.sin(y) * dist, -math.cos(y) * dist, height))
+    aim(cam, at)
+    for L, (ly, lz) in zip(lights, ((-45, 220), (150, 200), (70, 100))):
+        r = math.radians(yaw + ly)
+        L.location = Vector((math.sin(r) * 330, -math.cos(r) * 330, lz))
+        aim(L, target)
+    scene.render.filepath = os.path.join(OUT, "Preview_%s.png" % name)
+    bpy.ops.render.render(write_still=True)
+
+
+shoot("front", 0)
+shoot("three_quarter", 35)
+shoot("back", 180)
+shoot("head", 25, dist=120, height=165, at=Vector((0, 0, 158)), lens=70)
+print("HeroVerse: previews in " + OUT)

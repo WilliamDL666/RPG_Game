@@ -18,6 +18,7 @@ AHero_Prime::AHero_Prime()
 	MaxHealth = 150.f;
 	Defense = 10.f;
 	UseSuit(TEXT("Paragon"));
+	UseArmor(TEXT("/Game/Characters/Hero/SKM_HeroArmor"));
 	LoadStrikes();
 
 	// The four web powers come from the base class; describe them for the menu.

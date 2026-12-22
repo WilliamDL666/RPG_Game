@@ -123,6 +123,21 @@ bool AHeroCharacter::UseSuit(const FString& Hero)
 	return bAll;
 }
 
+bool AHeroCharacter::UseArmor(const TCHAR* Path)
+{
+	ConstructorHelpers::FObjectFinder<USkeletalMesh> Plates(Path);
+	if (!Plates.Succeeded())
+	{
+		return false;
+	}
+	Armor = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Armor"));
+	Armor->SetupAttachment(GetMesh());
+	Armor->SetSkeletalMeshAsset(Plates.Object);
+	Armor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Armor->bReceivesDecals = false;
+	return true;
+}
+
 bool AHeroCharacter::UseToonModel(const FString& Hero)
 {
 	const FString MeshPath = FString::Printf(TEXT("/Game/Characters/Toon/SKM_Toon_%s"), *Hero);
@@ -194,6 +209,11 @@ void AHeroCharacter::BeginPlay()
 	MeshBaseRotation = GetMesh()->GetRelativeRotation();
 	BaseFieldOfView = FollowCamera->FieldOfView;
 	MeshBaseScale = GetMesh()->GetRelativeScale3D();
+	if (Armor)
+	{
+		// The plates are skinned to the same skeleton: let them follow the body's animated pose exactly.
+		Armor->SetLeaderPoseComponent(GetMesh());
+	}
 	// Fixed-kit heroes: Q/E/R/T are the first four powers and the fourth is the ultimate.
 	if (Loadout.Num() == 0)
 	{
