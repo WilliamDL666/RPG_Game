@@ -213,6 +213,11 @@ void AHero_Prime::ConnectStrike()
 		const FVector At=Center-D*Enemy->GetCapsuleComponent()->GetScaledCapsuleRadius()+FVector(0,0,Z);
 		const FVector Line=(D+FVector::UpVector*(ActiveStrike==Rising?1.75:.18)).GetSafeNormal();
 		APowerEffect::Play(EPowerEffect::Strike,this,At,bHeavy?.45f:.29f,nullptr,Line,bHeavy?1.46f:.83f);
+		// Contact: sparks thrown off along the blow, a tight flash ring, and a kick of the camera. Heavies blow up.
+		AHeroFX::Sparks(GetWorld(),At,ESpark::Burst,bHeavy?1.7f:1.05f,D+FVector::UpVector*.35f);
+		AHeroFX::SpawnShockwave(GetWorld(),At,bHeavy?170.f:95.f,FLinearColor(.35f,.85f,1.f),bHeavy?.22f:.14f);
+		if(bHeavy) { AHeroFX::Sparks(GetWorld(),At,ESpark::Explosion,.55f,D); }
+		AddCameraShake(bHeavy?9.f:3.5f);
 		if(ActiveStrike==Rising) {bLaunchConnected=true;}
 		if(!Contacts++)
 		{
