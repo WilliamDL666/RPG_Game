@@ -5,11 +5,12 @@
 #include "Hero_Prime.generated.h"
 
 class AHeroShield;
+class APowerEffect;
 
 /**
  * The one playable hero. Keeps the web-slinger's traversal (swing, wall climb, zip) and owns the whole
  * power pool; the player picks four of them for Q/E/R/T in the power menu (Tab).
- * Two of the powers are transformations handled by the player controller: Titan Form and Mech Armor.
+ * Titan swaps the pawn. Vanguard preserves this pawn as the seated pilot.
  */
 UCLASS()
 class HEROVERSE_API AHero_Prime : public AHero_Swinger
@@ -24,10 +25,21 @@ public:
 	{
 		WebPull, WebDash, WebBind, WebBurst,
 		TimeStop, TitanForm, MechArmor, EnergyDisc, Shockwave, Blink, Repulsor,
-		PowerCount
+		Telekinesis, FreeFlight, GravityWell, PowerCount
 	};
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual bool InPoweredFlight() const override { return bInFlight; }
+	virtual void HandleAttack() override;
+	virtual void HandleMove(const FVector2D& Input) override;
+	virtual void HandleJumpPressed() override;
+	virtual void HandleJumpReleased() override;
+	virtual void HandleDescend(bool bPressed) override;
+	virtual void HandleAbilityPressed() override;
+	virtual void HandleZip() override;
+	virtual void HandleDive(bool bPressed) override;
+	virtual FString GetTraversalHint() const override;
+	void ReleasePowers();
 	virtual void PlayTransformIn(int32 FromForm) override;
 	virtual FString GetStatusText() const override;
 
@@ -44,6 +56,65 @@ protected:
 	virtual bool PerformAbility(int32 Slot) override;
 
 private:
+	bool ExecutePower(int32 Slot);
+	void ShowCast(int32 Slot);
+	void ReleaseCast(int32 Slot);
+	bool ToggleLift();
+	void DropLift(bool bThrow, bool bSlam=false);
+
+	struct FThrownObject
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Body;
+		TWeakObjectPtr<APowerEffect> Trail;
+		FVector Previous;
+		FVector Aim;
+		float Radius=0.f;
+		float Height=0.f;
+		float Time=0.f;
+		bool bSlam=false;
+	};
+	TArray<FThrownObject> Thrown;
+	void LaunchHeld(UPrimitiveComponent* Body, bool bSlam);
+	void TickThrown(float Dt);
+	void KineticHit(FThrownObject& Shot, FVector Point, FVector Normal, ACombatCharacter* Direct);
+	void StopThrown();
+	void ToggleFlight();
+	void TickPowers(float DeltaSeconds);
+	void TickWell(float DeltaSeconds);
+
+	void LoadStrikes();
+	void StartStrike(int32 Move);
+	void AdvanceStrike(float DeltaSeconds);
+	void ConnectStrike();
+	void CancelStrike(bool bBreakChain=true);
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Strikes;
+	TWeakObjectPtr<APowerEffect> Swipe;
+	TWeakObjectPtr<ACombatCharacter> StrikeFocus;
+	int32 ActiveStrike=INDEX_NONE;
+	float StrikeFrame=0.f;
+	float QueuedUntil=-1.f;
+	float ZoomPulse=0.f;
+	float ZoomPeak=0.f;
+	bool bConnected=false;
+	bool bLaunchConnected=false;
+	bool bSwung=false;
+	bool bAirStrikeUsed=false;
+	FVector StrikeDir=FVector::ForwardVector;
+
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Casts;
+	TWeakObjectPtr<UPrimitiveComponent> HeldBody;
+	TWeakObjectPtr<ACombatCharacter> HeldEnemy;
+	TWeakObjectPtr<APowerEffect> LiftAura;
+	TWeakObjectPtr<APowerEffect> FlightWake;
+	TWeakObjectPtr<APowerEffect> WellAura;
+	float HoldTime = 0.f;
+	bool bInFlight = false;
+	bool bRise = false;
+	bool bSink = false;
+	float WellRemaining = 0.f;
+	float WellTick = 0.f;
+	FVector WellCenter = FVector::ZeroVector;
+
 	UPROPERTY()
 	TObjectPtr<AHeroShield> Disc;
 };

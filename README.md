@@ -1,6 +1,6 @@
 # HeroVerse
 
-UE 5.6 第三人称开放世界超级英雄原型：一个主角，从能力池里自选 4 个能力，其中两个是变身（巨人、巨型机甲）。
+UE 5.6 第三人称开放世界超级英雄原型。主角可从 14 个能力里自选 4 个，可变身巨人，也能召唤并驾驶一台独立的机甲。
 
 > 接手开发请先看 `Docs/HANDOFF_GPT.md`。仓库里没有商城资源（纽约环境包、格斗动作库），恢复方法见该文件。
 
@@ -23,37 +23,61 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 | 按键 | 作用 |
 |---|---|
 | WASD / 鼠标 | 移动 / 视角 |
-| 鼠标左键 | 普通攻击（连击，自动吸附最近的敌人）；机甲飞行中为掌心炮 |
+| 鼠标左键 | 主角连续点击打出五段拳脚连击，空中点击使出回旋踢。念力悬举时点击砸地。机甲飞行中为掌心炮 |
+| Shift + 鼠标左键 | 主角在地面以升拳起手。命中后，在升拳动作结束前再按左键追击 |
 | 鼠标右键 | 移动能力：人形为蛛丝摆荡 / 机甲为开关飞行 / 巨人为蓄力大跳 |
 | Q / E / R / T | 当前绑定的 4 个能力 |
 | Tab | 能力菜单：点击能力再点击按键，或鼠标指着能力直接按 Q/E/R/T |
-| V | 从巨人 / 机甲变回人形 |
+| F | 靠近已落地的机甲登机。在人形机甲着地后下机 |
+| G | 驾驶时在人形机甲与垂直起降战机之间变形 |
+| V | 从巨人恢复人形。驾驶时兼容 F 的下机操作 |
 | C | 机甲切换追尾视角 / 座舱视角 |
 | 鼠标中键 / X（机甲） | 臂炮三连发 / 地面踩踏，空中为俯冲下砸 |
 | L | 中文 / English 切换（保存在 GameUserSettings.ini） |
 | Space / Shift / Ctrl | 跳跃（飞行中上升）/ 冲刺 / 闪避（飞行中下降） |
 | X / 鼠标中键 | 高空俯冲 / 蛛丝弹射（人形） |
 
-手柄：RB 攻击，LB 蛛丝弹射，LT 俯冲，RT 移动能力，X/Y 能力，Back 能力菜单，十字键下变回，右摇杆按下切换视角。
+手柄：RB 攻击，LB 蛛丝弹射，LT 俯冲，RT 移动能力，X/Y 能力，Back 能力菜单，十字键下变回、左上下机、右变形，右摇杆按下切换视角。
 
 ## 主角与能力
-主角是 `AHero_Prime`（Paragon），自带蛛丝摆荡和爬墙。能力池共 11 个，任选 4 个绑到 Q/E/R/T：
+主角是 `AHero_Prime`（Paragon），自带蛛丝摆荡和爬墙。能力池共 14 个，任选 4 个绑到 Q/E/R/T。
 
 | 类别 | 能力 |
 |---|---|
 | 蛛丝 | 蛛丝拉拽、蛛丝突进、蛛网束缚、蛛网爆发（终极） |
 | 时间 | 时间暂停（除自己外全部静止 5 秒）、瞬移 |
 | 能量 | 能量飞盘、冲击波、能量光束 |
-| 形态 | 巨人形态、巨型机甲 |
+| 形态与召唤 | 巨人形态、巨型机甲 |
+| 念力 | 念力、重力井 |
+| 移动 | 自由飞行 |
 
-- **巨人形态**（`AHero_Brute`）：同一个人放大，不换皮肤；300 生命，怒气条，重砸 / 冲撞 / 雷霆一击 / 狂暴。
-- **巨型机甲**（`AHero_Flyer`）：主角 4 倍大小（约 7.7 m），装甲部件飞来合体；600 生命，飞行、导弹、推进、护盾、胸口主炮，落地踩踏。
-  模型是 `Scripts/blender_build_mech.py` 在 Blender 里程序化拼出的写实机甲（226 个刚性部件，直接建在 UE 人偶骨骼上，所有人偶和格斗动作直接可用），`Scripts/import_built_mech.py` 导入到 `/Game/Characters/MechBuilt`。
-  `AHero_Flyer` 优先用它；没有时退回 `/Game/Characters/Mech`（用户交付的 Tripo 模型，`SourceArt/Mech` 和 `SourceArt/Mech_v2`，经 `blender_fix_rig.py` + `import_hero.py` 导入，一体蒙皮会拉伸，已不推荐），再没有就用方块占位。
-  机甲动作：五段近战连击（刺拳、勾拳、上勾拳、踢、蓄力重拳）、空中回旋踢、导弹齐射（无目标时打准星处）、推进冲撞（撞飞路径上的敌人）、
-  胸口主炮（先聚能再发射）、臂炮、踩踏和空中下砸。特效都用 `AHeroFX` 的光束和冲击环拼：脚步震动、起飞气浪、飞行尾焰、加速音爆环、
-  拳击命中环、护盾吸收闪光、弹出时的光柱。调试命令 `HvAct attack|dive|zip|move|jump|charge`。
-- 三种形态共用一条生命（按比例换算）；任何形态下倒下都回到出生点、变回人形。脱战 6 秒后每秒回复 3% 生命。
+- 新存档默认 Q 蛛丝拉拽、E 时间暂停、R 巨人形态、T 巨型机甲。已保存的绑定优先。原技能编号 0–10 保持不变。
+- 念力（11）可以举起前方的敌人或可移动物体，最多悬浮 5.5 秒。再次按技能键向准星方向投掷，或按左键垂直砸地。第一次有效碰撞会造成范围伤害，反弹不会重复结算。普通静态布景无法举起。
+- 投出的箱子直接命中敌人时基础伤害为 50。投出敌人时脱手伤害为 16，撞击时自身再受 34，直接被撞的敌人受 50。砸地时被举的敌人先受 14，触地再受 48。周围目标按距离衰减，最终扣血受防御和剩余生命限制。
+- 自由飞行（12）用同一技能键起飞或退出。WASD 移动，空格上升，Ctrl 下降，Shift 加速。
+- 重力井（13）持续 3 秒，将附近可见的敌人和物理物体向中心吸引，最后结算伤害。
+- 巨人形态与主角按比例继承生命，巨人有 300 生命、怒气条、重砸、冲撞、雷霆一击和狂暴。
+
+## 驾驶 Vanguard
+
+在开阔地释放巨型机甲。机器从空中降落，主角仍可步行。靠近后按 F 开舱，主角跳入并坐在 `mech_seat` 上，舱盖关闭后获得控制权。C 切换座舱与跟随镜头。
+
+人形机甲保留五段连击、推进、护盾、主炮、臂炮、踩踏和飞行。右键切换飞行。G 启动约 1.6 秒的双向变形。战机使用更高的巡航及加速速度，左键发射双束，空格与 Ctrl 控制高度。按 G 恢复人形后，右键退出飞行或按住 Ctrl 降落，再按 F 下机。地面机甲可再次登机，闲置 90 秒后离开。机甲独立拥有 600 生命，损毁后弹出驾驶员并重新计算召唤冷却。
+
+### 资产与重建
+
+- `SourceArt/Vanguard/Vanguard.blend` 保存独立部件、刚性绑定与动作。比例按 UE 人偶制作，在游戏中整体放大 4 倍。模型约高 7.28 米，有 664 个独立封闭部件、59,316 个三角面和 34 根附加骨骼。四张 2048² 贴图分别提供底色、法线、ORM 和自发光。
+- `Scripts/blender_build_vtol.py` 从 `SourceArt/Toon/SKM_Manny.fbx` 创建可编辑工程并导出网格和动画 FBX。运行会覆盖同目录下生成的文件，手工修改前请另存副本。
+- 用 Python 运行 `Scripts/vanguard_audio.py` 生成音效。运行 UE Python 命令脚本 `Scripts/import_vanguard.py` 将资源导入 `/Game/Characters/Vanguard`。共用 `SK_Mannequin`。工程已包含生成物，游玩时无需重建。
+- `HeroFX` 使用 Niagara 的定向、径向和爆发粒子，并通过程序化网格绘制光带、力场和施法图形。14 段 `Cast_*` 动作位于同一资产目录。
+
+### 游戏截图测试
+
+`Scripts/test/run.ps1` 检测到正在使用的本项目游戏或编辑器时会拒绝启动，不按进程名结束其他会话。请勿在游玩时运行。脚本默认进入纽约地图，`-Prototype` 使用测试地图。截图由独立游戏进程生成，输出到 `Saved/Shots`。测试命令 `HvAssign` 仅在该测试进程中改变技能栏。
+
+```powershell
+.\Scripts\test\run.ps1 -Prototype -Extra '-Loadout=0,4,5,6 -Lang=zh' -Script '3=HvPower 3|5.3=HvApproach|7.5=HvBoard|10=HvView|11=HvView|12=HvFold' -Shots 'HvPower 3:2:parked','HvBoard:1.6:pilot','HvView:0.5:inside','HvFold:1:folding','HvFold:2.3:vtol'
+```
 
 ## 界面皮肤
 界面美术来自用户交付的概念图（`SourceArt/UI/New`，现代全息风格）。`Scripts/slice_ui_skin.py` 把素材图切成单个部件、黑底转透明，
@@ -70,13 +94,13 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 - `CombatCharacter`：英雄和敌人共用的战斗基类，负责生命、防御、硬直、击退、无敌帧和打击停顿。
 - `HeroCombat`：范围攻击、射线攻击、找敌人，以及伤害数字和连击数（`UCombatFeed`）。
 - `HeroCharacter`：英雄基类：镜头、移动、连招、闪避、能力池（`Abilities`）与按键绑定（`Loadout`）、变身过场。
-- `Hero_Prime`：主角和 11 个能力。`Hero_Swinger`：它继承的蛛丝移动。`Hero_Flyer`：巨型机甲。`Hero_Brute`：巨人。
+- `Hero_Prime`：主角和 14 个能力，新增能力与施法效果在 `HeroPowers.cpp`。`Hero_Swinger`：它继承的蛛丝移动。`Hero_Flyer`：巨型机甲。`Hero_Brute`：巨人。
   `Hero_Agile` 和 `HeroShield`：旧的盾牌英雄，现在只用它的盾牌做能量飞盘。
 - `TimeStop`：时间暂停（`UTimeStop` 世界子系统）。`HeroLocale`：中英文词表，HUD 的 `Text()` 统一过一遍。
 - `EnemyCharacter`：APEX 机器人。`CivilianCharacter`：行人。
 - `HeroPlayerController`：输入、变身（`RequestTransform` / `RevertForm`）、能力绑定与保存、能力菜单、掉落保护。
   调试用控制台命令：`HvPower 0-3`、`HvMenu`、`HvAssign 槽 能力序号`、`HvRevert`、`HvLang`、`HvView`、`HvLook`；
-  启动参数 `-HvScript="15=HvPower 3|20=HvView"` 可以按秒数自动执行，用来截图验证。
+  启动参数 `-HvScript="15=HvPower 3|18=HvApproach|20=HvBoard|23=HvView"` 可以按秒数自动执行，用来截图验证。
 - `HeroGameMode`：灯光、箱子、敌人小队和行人。`CityInfo` / `CityGenerator`：城市信息。`HeroHUD`：全部界面。
 
 ## 卡通英雄模型（旧方案，已不用）
@@ -123,6 +147,6 @@ python E:/RPG/Scripts/make_ui_textures.py
 - Nanite：`Scripts/enable_nyc_nanite.py` 已给包里 1173 个网格开启 Nanite（62 个半透明的跳过）。屏幕上仍有 VSM non-Nanite 警告，来源待查。
 
 ## 已知限制
-- 爬墙和飞行没有专用动画，暂用跑步/待机动画代替。
+- 爬墙和人形机甲悬停仍复用已有动作。主角自由飞行和战机巡航已有独立姿势。
 - 楼群暂时不参与导航网格；敌人和行人直接朝目标移动，不走寻路。
 - NYC 包里的物理车辆蓝图（PhysX）在 5.6 中无法驾驶。

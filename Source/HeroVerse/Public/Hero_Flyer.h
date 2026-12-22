@@ -22,6 +22,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	virtual bool InPoweredFlight() const override { return IsFlying(); }
 	virtual void HandleMove(const FVector2D& Input) override;
 	virtual void HandleJumpPressed() override;
 	virtual void HandleJumpReleased() override;
@@ -29,9 +30,18 @@ public:
 	virtual void HandleAbilityPressed() override;
 	virtual void HandleAttack() override;
 	virtual FString GetStatusText() const override;
-	virtual FString GetTraversalHint() const override { return TEXT("Toggle flight  |  MMB arm cannons  |  X stomp / air slam"); }
+	virtual FString GetTraversalHint() const override { return bJet ? TEXT("VTOL  |  Space / Ctrl altitude  |  Shift boost  |  G unfold") : TEXT("Toggle flight  |  MMB arm cannons  |  X stomp / air slam"); }
 	virtual void OnSwitchedIn(const FHeroState& State, const FVector& InheritedVelocity, bool bWasAirborne) override;
-	virtual void PlayTransformIn(int32 FromForm) override;
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
+	void SetParked(bool bOnPad, bool bJets = false);
+	void Hatch(bool bOpen);
+	void Convert();
+	bool IsJet() const { return bJet; }
+	bool Converting() const { return FoldTime > 0.f; }
+	void SetPilot(AHeroCharacter* InPilot);
+	FTransform SeatTransform() const;
+	void AnimatePilot(AHeroCharacter* Who, bool bSeat);
+	void TouchDown();
 	virtual void HandleViewToggle() override;
 	/** X: in the air, dive into a ground slam; on the ground, stomp. */
 	virtual void HandleDive(bool bPressed) override;
@@ -47,13 +57,6 @@ public:
 	/** Chase camera distance, in world units. */
 	UPROPERTY(EditDefaultsOnly, Category = "Hero|Mech")
 	float ChaseArmLength = 1700.f;
-
-	/** Seconds for one armor piece to fly in, and the gap between pieces. */
-	UPROPERTY(EditDefaultsOnly, Category = "Hero|Mech")
-	float PlateTravelTime = 0.45f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Hero|Mech")
-	float PlateStagger = 0.045f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -87,42 +90,21 @@ protected:
 	FName ChestBone = TEXT("spine_05");
 
 private:
-	/**
-	 * Suit-up: one piece per bone flies in from around the hero and locks on, then the armor is on.
-	 * A modelled mech drops in as static meshes /Game/Characters/Mech/SM_Mech_<bone> (see Docs/MechModelSpec.md):
-	 * those pieces fly in instead of the placeholder plates and stay attached.
-	 */
-	struct FArmorPlate
-	{
-		TObjectPtr<UStaticMeshComponent> Part;
-		/** Where the piece sits once locked on, relative to its bone. */
-		FVector Rest;
-		FVector StartOffset;
-		FRotator StartRotation;
-		float Delay;
-		bool bLanded;
-	};
-
+	bool bParked = false;
+	bool bJet = false;
+	bool bVerticalLaunch = false;
 	bool bCockpit = false;
+	float FoldTime = 0.f;
+	float LastFoldFX = 0.f;
+	TWeakObjectPtr<AHeroCharacter> Driver;
+	UPROPERTY() TObjectPtr<UAnimSequence> OpenClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> ShutClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> FoldClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> UnfoldClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> CruiseClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> SeatedClip;
+	UPROPERTY() TObjectPtr<UAnimSequence> LeapClip;
 	void ApplyView();
-
-	/**
-	 * True when the modelled mech (/Game/Characters/Mech, made by Scripts/import_hero.py from the delivered FBX)
-	 * is in use; it has its own skeleton, so bone names and animations differ from the block placeholder.
-	 */
-	bool bModelledMech = false;
-	FName HeadBone = TEXT("head");
-	/** The head piece, hidden from the pilot's own eyes. */
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> HeadPiece;
-	TArray<FArmorPlate> Plates;
-	bool bAssembling = false;
-	float AssembleTime = 0.f;
-	UPROPERTY()
-	TArray<TObjectPtr<UMaterialInterface>> ArmorMaterials;
-	void TickAssembly(float DeltaSeconds);
-	void FinishAssembly();
-
 	bool IsFlying() const;
 	void StartFlying();
 	void StopFlying();
@@ -164,8 +146,6 @@ private:
 	float ShieldUntil = 0.f;
 	float LastRepulsorTime = -100.f;
 
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> ShieldBubble;
 	bool bDescending = false;
 	FQuat LeanQuat = FQuat::Identity;
 	float FlightTime = 0.f;

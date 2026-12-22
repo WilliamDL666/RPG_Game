@@ -64,6 +64,7 @@ private:
 	float Travelled = 0.f;
 	int32 Bounces = 0;
 	TWeakObjectPtr<AActor> HolderActor;
+	TWeakObjectPtr<class APowerEffect> Wake;
 	TArray<TWeakObjectPtr<ACombatCharacter>> Targets;
 	TArray<TWeakObjectPtr<ACombatCharacter>> AlreadyHit;
 	float HitDamage = 20.f;

@@ -4,10 +4,13 @@
 #include "GameFramework/Actor.h"
 #include "HeroFX.generated.h"
 
-class UStaticMeshComponent;
-class UMaterialInstanceDynamic;
+class UProceduralMeshComponent;
+enum class EPowerShape : uint8 { Wave, Halo, Spiral, Chrono, Web, Wake, Flare, Beam, Exhaust, Snare, Barrier };
+enum class ESpark : uint8 { Vent, Burst, Explosion };
+enum class EHeroCue : uint8 { Hatch, Fold, Drop, Cast, Well, Swipe, Strike, Breaker, Fling, Rupture };
 
-/** Short-lived additive effect: a beam between two points or an expanding shockwave ring. */
+
+/** Spatial effects. Each transient actor batches its trails, arcs and particles in one mesh. */
 UCLASS(NotPlaceable)
 class HEROVERSE_API AHeroFX : public AActor
 {
@@ -21,16 +24,17 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	static AHeroFX* Pattern(UWorld* World, const FVector& Point, float Size, FLinearColor Color, float Seconds,
+		EPowerShape Shape, FVector Normal = FVector::UpVector);
+	static void Sparks(UWorld* World, FVector At, ESpark Type, float Scale, FVector Dir = FVector::UpVector);
+	static void Sound(UWorld* World, FVector At, EHeroCue Cue, float Pitch = 1.f);
 private:
-	UPROPERTY(VisibleAnywhere)
-	TObjectPtr<UStaticMeshComponent> Mesh;
-
 	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> Material;
-
+	TObjectPtr<UProceduralMeshComponent> Ribbon;
+	void Rebuild();
 	float Duration = 0.2f;
 	float Age = 0.f;
-	float StartIntensity = 8.f;
-	bool bShockwave = false;
-	float ShockRadius = 0.f;
+	float Radius = 1.f;
+	EPowerShape Shape = EPowerShape::Wave;
+	FLinearColor Hue;
 };

@@ -88,6 +88,13 @@ void AHeroHUD::DrawHUD()
 		DrawCombat(PC, Hero);
 	}
 	DrawFormPanel(PC, Hero);
+	const FString Hint = PC->MechPrompt();
+	if (!Hint.IsEmpty() && !PC->IsPowerMenuOpen())
+	{
+		const float CX = Canvas->ClipX / S * .5f;
+		Panel(CX-206.f, RefHeight-254.f, 412.f, 42.f, .74f);
+		Text(Hint, CX, RefHeight-244.f, 20.f, Gold, true);
+	}
 	DrawTimeStop();
 	DrawSwitchFlash(PC);
 	if (PC->IsPowerMenuOpen())
@@ -496,7 +503,7 @@ void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 			}
 			else
 			{
-				Text(Ability.Glyph, X, CY - 18.f, 28.f, bReady ? White : Dim, true);
+				PowerGlyph(Ability.Glyph,X,CY-6.f,R*.6f,bReady ? White : Dim);
 			}
 			const bool bUltimate = Ability.bUltimate;
 			Text(Ability.Name.ToString().ToUpper(), X, CY + (Ability.Icon ? 17.f : 12.f), 10.5f, bAffordable ? Dim : (bUltimate ? Dim : HealthRed), true);
@@ -587,24 +594,15 @@ void AHeroHUD::DrawFormPanel(const AHeroPlayerController* PC, const AHeroCharact
 	{
 		Rect(X0 + W - 124.f, KY, 28.f, 24.f, WithAlpha(PanelColor, 0.9f));
 		Line(X0 + W - 124.f, KY + 24.f, X0 + W - 96.f, KY + 24.f, Gold, 1.5f);
-		Text(TEXT("V"), X0 + W - 110.f, KY + 2.f, 14.f, White, true);
-		Text(TEXT("Change back"), X0 + W - 90.f, KY + 3.f, 13.f, Gold);
+		const bool bMech = PC->GetCurrentHeroIndex() == AHeroPlayerController::FormMech;
+		Text(bMech ? TEXT("F") : TEXT("V"), X0 + W - 110.f, KY + 2.f, 14.f, White, true);
+		Text(bMech ? TEXT("Exit") : TEXT("Change back"), X0 + W - 90.f, KY + 3.f, 13.f, Gold);
 	}
 }
 
 void AHeroHUD::DrawCockpit()
 {
-	// Canopy frame: dark struts in the corners and a label, so first person reads as sitting inside the mech.
 	const float W = Canvas->ClipX / S, H = RefHeight;
-	const FLinearColor Strut(0.01f, 0.015f, 0.02f, 0.92f);
-	Polygon({ FVector2D(0.f, 0.f), FVector2D(W * 0.2f, 0.f), FVector2D(0.f, H * 0.34f) }, Strut);
-	Polygon({ FVector2D(W, 0.f), FVector2D(W * 0.8f, 0.f), FVector2D(W, H * 0.34f) }, Strut);
-	Polygon({ FVector2D(0.f, H), FVector2D(W * 0.26f, H), FVector2D(0.f, H * 0.6f) }, Strut);
-	Polygon({ FVector2D(W, H), FVector2D(W * 0.74f, H), FVector2D(W, H * 0.6f) }, Strut);
-	Line(W * 0.2f, 0.f, 0.f, H * 0.34f, CyanDim, 2.f);
-	Line(W * 0.8f, 0.f, W, H * 0.34f, CyanDim, 2.f);
-	Line(W * 0.26f, H, 0.f, H * 0.6f, CyanDim, 2.f);
-	Line(W * 0.74f, H, W, H * 0.6f, CyanDim, 2.f);
 	// Horizon ticks either side of the reticle.
 	for (const float Side : { -1.f, 1.f })
 	{
@@ -627,6 +625,51 @@ void AHeroHUD::DrawTimeStop()
 	Bar(CX - 150.f, 190.f, 300.f, 6.f, Stop->GetRemaining() / 5.f, Ice);
 }
 
+void AHeroHUD::PowerGlyph(const FString& Key,float X,float Y,float R,FLinearColor Tint)
+{
+	auto Stroke=[&](float A,float B,float C,float D,float Thickness=.09f)
+	{
+		Line(X+A*R,Y+B*R,X+C*R,Y+D*R,Tint,FMath::Max(1.2f,Thickness*R));
+	};
+	if(Key==TEXT("TK"))
+	{
+		Diamond(X,Y-R*.32f,R*.4f,Tint);
+		for (float Sgn:{-1.f,1.f})
+		{
+			Stroke(0,.49f,.64f*Sgn,.18f);
+			Stroke(.64f*Sgn,.18f,.88f*Sgn,-.44f);
+			Stroke(.18f*Sgn,.76f,.72f*Sgn,.5f,.062f);
+		}
+	}
+	else if(Key==TEXT("FLY"))
+	{
+		for(float Sgn:{-1.f,1.f})
+		{
+			Polygon({FVector2D(X,Y-R*.88f),FVector2D(X+R*.65f*Sgn,Y+R*.4f),
+				FVector2D(X,Y)},Tint);
+			Stroke(.8f*Sgn,.04f,.49f*Sgn,-.49f,.072f);
+			Stroke(.17f*Sgn,.39f,.17f*Sgn,.77f);
+		}
+	}
+	else if(Key==TEXT("WELL"))
+	{
+		for(int32 J=0;J<3;++J)
+		{
+			auto Arm=[&](float U)
+			{
+				const float A=U*2.85f+J*2.094395f;
+				return FVector2D(FMath::Cos(A),FMath::Sin(A))*(.14f+U*.75f);
+			};
+			for(int32 I=0;I<16;++I)
+			{
+				const auto A=Arm(I/16.f), B=Arm((I+1)/16.f);
+				Stroke(A.X,A.Y,B.X,B.Y,.125f-I*.005f);
+			}
+		}
+	}
+	else { Text(Key,X,Y-.46f*R,R,Tint,true); }
+}
+
 void AHeroHUD::PowerIcon(const FHeroAbility& Ability, float CX, float CY, float R, const FLinearColor& Border, const FLinearColor& Tint)
 {
 	if (UTexture2D* Button = Skin(TEXT("BtnReady")))
@@ -644,7 +687,7 @@ void AHeroHUD::PowerIcon(const FHeroAbility& Ability, float CX, float CY, float 
 	}
 	else
 	{
-		Text(Ability.Glyph, CX, CY - R * 0.36f, R * 0.6f, Tint, true);
+		PowerGlyph(Ability.Glyph,CX,CY,R*.62f,Tint);
 	}
 }
 
@@ -775,7 +818,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 		WrappedText(Ability.Description, X + 128.f, Y + 46.f, 14.f, CardW - 146.f, Dim);
 		const FString Cost = Ability.bUltimate ? FString(TEXT("ULTIMATE  -  charged by dealing damage"))
 			: Ability.EnergyCost > 0.f ? FString::Printf(TEXT("%.0fs cooldown   %.0f energy"), Ability.Cooldown, Ability.EnergyCost)
-			: FString::Printf(TEXT("%.0fs cooldown"), Ability.Cooldown);
+			: Ability.Cooldown<1.f ? FString::Printf(TEXT("%.1fs cooldown"), Ability.Cooldown) : FString::Printf(TEXT("%.0fs cooldown"),Ability.Cooldown);
 		Text(Cost, X + 128.f, Y + CardH - 30.f, 13.f, Ability.bUltimate ? Gold : WithAlpha(Cyan, 0.9f));
 
 		if (OnKey != INDEX_NONE)
@@ -831,7 +874,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 
 	if (PC->GetCurrentHeroIndex() != AHeroPlayerController::FormBase)
 	{
-		Text(TEXT("You are transformed: these keys apply again once you change back (V)."), SlotsX, SlotsY + SlotH + 16.f, 15.f, Gold);
+		Text(PC->GetCurrentHeroIndex()==AHeroPlayerController::FormMech ? TEXT("The selected powers will be available after leaving the mech (F).") : TEXT("You are transformed: these keys apply again once you change back (V)."), SlotsX, SlotsY + SlotH + 16.f, 15.f, Gold);
 	}
 }
 
@@ -991,11 +1034,11 @@ void AHeroHUD::DrawCombat(const AHeroPlayerController* PC, const AHeroCharacter*
 
 void AHeroHUD::DrawSwitchFlash(const AHeroPlayerController* PC)
 {
-	// Short white flash hides the model swap.
+	// Keep the costume and the growth trails legible through the swap.
 	const float SinceSwitch = GetWorld()->GetTimeSeconds() - PC->GetLastSwitchTime();
 	if (SinceSwitch < 0.25f)
 	{
-		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.6f * (1.f - SinceSwitch / 0.25f)), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+		DrawRect(FLinearColor(1.f, .68f, .32f, .115f * (1.f - SinceSwitch / 0.25f)), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 	}
 }
 

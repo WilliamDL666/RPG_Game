@@ -140,6 +140,9 @@ public:
 	/** Ability index bound to a key slot, or INDEX_NONE. */
 	int32 GetLoadoutAbility(int32 Slot) const;
 	void SetLoadout(const TArray<int32>& InLoadout);
+	void PlayPose(UAnimSequence* Clip, bool bLoop);
+	void ResumeLocomotion();
+	void CameraKick(float Strength) { AddCameraShake(Strength); }
 
 	UPROPERTY(EditDefaultsOnly, Category = "Hero|Movement")
 	float WalkSpeed = 600.f;
@@ -182,6 +185,7 @@ public:
 	virtual void HandleDive(bool bPressed) {}
 	/** C: the mech switches between the chase camera and the cockpit. */
 	virtual void HandleViewToggle() {}
+	virtual bool InPoweredFlight() const { return false; }
 	virtual bool IsCockpitView() const { return false; }
 	/** Middle mouse: Spider-Man's web zip. */
 	virtual void HandleZip() {}
@@ -333,6 +337,7 @@ protected:
 private:
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> CurrentOverrideAnim;
+	FTimerHandle OneShotTimer;
 
 	FVector MeshBaseLocation = FVector::ZeroVector;
 	FRotator MeshBaseRotation = FRotator::ZeroRotator;

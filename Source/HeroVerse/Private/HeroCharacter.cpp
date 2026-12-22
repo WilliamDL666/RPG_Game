@@ -412,9 +412,15 @@ void AHeroCharacter::TryPerfectDodgeSlowMo()
 
 float AHeroCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 {
-	const float Dealt = Super::ReceiveHit(Hit, Source);
+	// LaunchCharacter changes the movement mode to Falling. Apply an air impulse directly
+	// for powered flight while preserving the ground, wall and swing reactions.
+	FCombatHit Reaction = Hit;
+	const bool bAirImpulse = InPoweredFlight() && !Hit.Knockback.IsNearlyZero();
+	if (bAirImpulse) { Reaction.Knockback = FVector::ZeroVector; }
+	const float Dealt = Super::ReceiveHit(Reaction, Source);
 	if (Dealt > 0.f)
 	{
+		if (bAirImpulse && !IsDead()) { GetCharacterMovement()->Velocity += Hit.Knockback; }
 		AddCameraShake(5.f + Dealt * 0.4f);
 		if (!IsDead() && !IsBusyMoving() && Hit.StunTime > 0.15f)
 		{
@@ -455,14 +461,12 @@ void AHeroCharacter::PlayOneShot(UAnimSequence* Anim, float Rate)
 	GetMesh()->PlayAnimation(Anim, false);
 	GetMesh()->SetPlayRate(Rate);
 	TWeakObjectPtr<AHeroCharacter> Self(this);
-	FTimerHandle Handle;
-	GetWorldTimerManager().SetTimer(Handle, [Self]()
+	GetWorldTimerManager().SetTimer(OneShotTimer, [Self]()
 	{
 		// Hand back to the anim blueprint unless a looping override (flight, wall) took over meanwhile.
-		if (Self.IsValid() && !Self->CurrentOverrideAnim)
-		{
-			Self->GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-		}
+		if (!Self.IsValid()) { return; }
+		if (Self->CurrentOverrideAnim) { Self->PlayPose(Self->CurrentOverrideAnim,true); }
+		else { Self->GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint); }
 	}, FMath::Max(0.15f, Anim->GetPlayLength() / Rate * 0.75f), false);
 }
 
@@ -487,8 +491,13 @@ FVector AHeroCharacter::GetMoveDirection() const
 
 FVector AHeroCharacter::GetAimPoint(float MaxDistance, FHitResult* OutHit) const
 {
-	const FVector Start = FollowCamera->GetComponentLocation();
-	const FVector End = Start + GetControlRotation().Vector() * MaxDistance;
+	FVector Start = FollowCamera->GetComponentLocation();
+	FRotator Look = GetControlRotation();
+	if (IsCockpitView())
+	{
+		if (const auto* PC = Cast<APlayerController>(GetController())) { PC->GetPlayerViewPoint(Start,Look); }
+	}
+	const FVector End = Start + Look.Vector() * MaxDistance;
 
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HeroAim), false, this);
@@ -652,6 +661,22 @@ void AHeroCharacter::OnSwitchedIn(const FHeroState& State, const FVector& Inheri
 		Move->SetMovementMode(MOVE_Falling);
 	}
 	Move->Velocity = InheritedVelocity;
+}
+
+void AHeroCharacter::PlayPose(UAnimSequence* Clip, bool bLoop)
+{
+	if (!Clip) { return; }
+	GetWorldTimerManager().ClearTimer(OneShotTimer);
+	CurrentOverrideAnim = Clip;
+	GetMesh()->PlayAnimation(Clip, bLoop);
+	GetMesh()->SetPlayRate(1.f);
+}
+
+void AHeroCharacter::ResumeLocomotion()
+{
+	GetWorldTimerManager().ClearTimer(OneShotTimer);
+	CurrentOverrideAnim = nullptr;
+	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 }
 
 void AHeroCharacter::PlayOverrideAnim(UAnimSequence* Anim)

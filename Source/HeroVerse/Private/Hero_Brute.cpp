@@ -165,7 +165,6 @@ void AHero_Brute::PlayTransformIn(int32 FromForm)
 	StartScalePulse(0.6f, 0.7f);
 	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	HitArea(Feet, 450.f, 10.f, 900.f, 400.f, 0.8f);
-	AHeroFX::SpawnShockwave(GetWorld(), Feet, 520.f, HeroColor, 0.5f);
 	AddCameraShake(14.f);
 	SetInvulnerable(0.7f);
 }

@@ -1,10 +1,12 @@
 #include "Hero_Prime.h"
+#include "Animation/AnimSequence.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
+#include "PowerEffect.h"
 #include "HeroPlayerController.h"
 #include "HeroShield.h"
 #include "TimeStop.h"
@@ -16,6 +18,7 @@ AHero_Prime::AHero_Prime()
 	MaxHealth = 150.f;
 	Defense = 10.f;
 	UseSuit(TEXT("Paragon"));
+	LoadStrikes();
 
 	// The four web powers come from the base class; describe them for the menu.
 	const TCHAR* WebText[] = {
@@ -46,7 +49,7 @@ AHero_Prime::AHero_Prime()
 	AddPower(NSLOCTEXT("Heroes", "TitanForm", "Titan Form"), TEXT("^^"), TEXT("FORM"),
 		TEXT("Grow into a giant: huge health, smashes and leaps. V to change back."), 12.f, 0.f);
 	AddPower(NSLOCTEXT("Heroes", "MechArmor", "Giant Mech"), TEXT("[M]"), TEXT("FORM"),
-		TEXT("Call down a giant mech and pilot it: cannons, missiles, flight. C switches view, V to eject."), 12.f, 0.f);
+		TEXT("Summon a mech. F board or exit, C cockpit, G transform."), 12.f, 0.f);
 	AddPower(NSLOCTEXT("Heroes", "EnergyDisc", "Energy Disc"), TEXT("(*)"), TEXT("ENERGY"),
 		TEXT("Throw a disc that bounces between up to three enemies and returns."), 2.f, 12.f);
 	AddPower(NSLOCTEXT("Heroes", "Shockwave", "Shockwave"), TEXT("_*_"), TEXT("ENERGY"),
@@ -56,6 +59,22 @@ AHero_Prime::AHero_Prime()
 	AddPower(NSLOCTEXT("Heroes", "Repulsor", "Repulsor"), TEXT("=O"), TEXT("ENERGY"),
 		TEXT("Fire an energy beam from your palm at the crosshair."), 1.2f, 10.f);
 
+	AddPower(NSLOCTEXT("Heroes","Telekinesis","Telekinesis"), TEXT("TK"), TEXT("MIND"),
+		TEXT("Lift an enemy or prop. Repeat to throw, or left-click to slam. Impacts hit nearby enemies."), .42f, 0.f);
+	AddPower(NSLOCTEXT("Heroes","FreeFlight","Free Flight"), TEXT("FLY"), TEXT("MOTION"),
+		TEXT("Toggle flight. Space rises, Ctrl descends, Shift boosts."), .4f, 0.f);
+	AddPower(NSLOCTEXT("Heroes","GravityWell","Gravity Well"), TEXT("WELL"), TEXT("MIND"),
+		TEXT("Pull enemies and loose objects together for three seconds."), 9.f, 28.f);
+	const TCHAR* Keys[] = {TEXT("WebPull"),TEXT("WebDash"),TEXT("WebBind"),TEXT("WebBurst"),
+		TEXT("TimeStop"),TEXT("TitanForm"),TEXT("MechArmor"),TEXT("EnergyDisc"),TEXT("Shockwave"),TEXT("Blink"),
+		TEXT("Repulsor"),TEXT("Telekinesis"),TEXT("FreeFlight"),TEXT("GravityWell")};
+	static_assert(UE_ARRAY_COUNT(Keys) == PowerCount);
+	for (const TCHAR* Key : Keys)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Characters/Vanguard/Cast_%s"),Key);
+		ConstructorHelpers::FObjectFinder<UAnimSequence> Motion(*Path);
+		Casts.Add(Motion.Object);
+	}
 	SetUIArt(TEXT("Paragon"), { TEXT("WebPull"), TEXT("WebDash"), TEXT("WebBind"), TEXT("WebBurst"),
 		TEXT("TimeStop"), TEXT("TitanForm"), TEXT("MechArmor"), TEXT("ShieldThrow"), TEXT("Shockwave"), TEXT("Blink"), TEXT("Repulsor") });
 
@@ -79,6 +98,8 @@ void AHero_Prime::BeginPlay()
 
 void AHero_Prime::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	DropLift(false);
+	StopThrown();
 	if (Disc)
 	{
 		Disc->Destroy();
@@ -89,7 +110,10 @@ void AHero_Prime::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AHero_Prime::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
+	if (bInFlight) { AHeroCharacter::Tick(DeltaSeconds); }
+	else { Super::Tick(DeltaSeconds); }
+	TickPowers(DeltaSeconds);
+	AdvanceStrike(DeltaSeconds);
 	// The disc is an energy construct: it only exists while it's in the air.
 	if (Disc)
 	{
@@ -99,22 +123,11 @@ void AHero_Prime::Tick(float DeltaSeconds)
 
 void AHero_Prime::PlayTransformIn(int32 FromForm)
 {
-	Super::PlayTransformIn(FromForm);
-	if (FromForm == AHeroPlayerController::FormTitan)
+	if (FromForm != AHeroPlayerController::FormTitan) { Super::PlayTransformIn(FromForm); }
+	else
 	{
+		APowerEffect::Play(EPowerEffect::Growth,this,GetActorLocation()-FVector(0,0,84),.67f,nullptr,FVector::ZeroVector,-1.f);
 		StartScalePulse(1.6f, 0.45f); // shrinking back down
-	}
-	else if (FromForm == AHeroPlayerController::FormMech)
-	{
-		// Ejected: the mech breaks up into light going back where it came from.
-		const FVector Here = GetActorLocation();
-		for (int32 i = 0; i < 8; ++i)
-		{
-			const FVector Side(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(0.f, 500.f));
-			AHeroFX::SpawnBeam(GetWorld(), Here + Side, Here + Side * 3.f + FVector(0.f, 0.f, 5000.f), FLinearColor(0.35f, 0.85f, 1.f), 22.f, 0.3f + 0.05f * i);
-		}
-		AHeroFX::SpawnShockwave(GetWorld(), Here, 700.f, FLinearColor(0.35f, 0.85f, 1.f), 0.45f);
-		SetInvulnerable(0.8f);
 	}
 }
 
@@ -124,19 +137,56 @@ FString AHero_Prime::GetStatusText() const
 	{
 		return FString::Printf(TEXT("Time stopped  %.1fs"), Stop->GetRemaining());
 	}
+	if (HoldTime>0.f) { return TEXT("Lifted - repeat to throw | LMB to slam"); }
+	if (bInFlight) { return bSprinting ? TEXT("Flying - Boost") : TEXT("Free Flight"); }
 	return Super::GetStatusText();
 }
 
 bool AHero_Prime::PerformAbility(int32 Slot)
+{
+	if (!ExecutePower(Slot)) { return false; }
+	CancelStrike();
+	ShowCast(Slot);
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: cast %d %s animation=%s"),Slot,*Abilities[Slot].Name.ToString(),*GetNameSafe(Casts[Slot]));
+	return true;
+}
+
+bool AHero_Prime::ExecutePower(int32 Slot)
 {
 	UWorld* World = GetWorld();
 	AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetController());
 
 	switch (Slot)
 	{
+	case Telekinesis:
+		return ToggleLift();
+	case FreeFlight:
+		ToggleFlight();
+		return true;
+	case GravityWell:
+	{
+		const FVector Origin = GetActorLocation();
+		const FVector Aim = GetControlRotation().Vector();
+		auto* Target = FindTargetInFront(2800.f,.84f);
+		WellCenter = Target ? Target->GetActorLocation() : Origin + Aim*1080.f;
+		FHitResult Block;
+		if (World->LineTraceSingleByChannel(Block,Origin,WellCenter,ECC_Visibility,
+			FCollisionQueryParams(SCENE_QUERY_STAT(WellAim),false,this)))
+		{
+			WellCenter = Block.ImpactPoint + Block.ImpactNormal * 110.f;
+		}
+		WellCenter.Z += 85.f;
+		WellRemaining=3.f;
+		WellTick=0.f;
+		WellAura=APowerEffect::Play(EPowerEffect::Gravity,this,WellCenter,3.f);
+		AHeroFX::Sound(World,WellCenter,EHeroCue::Well);
+		AddCameraShake(5.f);
+		return true;
+	}
 	case TimeStop:
+		DropLift(false);
 		World->GetSubsystem<UTimeStop>()->Start(TimeStopSeconds, this);
-		AHeroFX::SpawnShockwave(World, GetActorLocation(), 1500.f, FLinearColor(0.6f, 0.8f, 1.f), 0.5f);
+		APowerEffect::Play(EPowerEffect::Clock,this,GetActorLocation(),1.74f);
 		AddCameraShake(6.f);
 		return true;
 
@@ -144,30 +194,17 @@ bool AHero_Prime::PerformAbility(int32 Slot)
 		return PC && PC->RequestTransform(AHeroPlayerController::FormTitan);
 
 	case MechArmor:
-		return PC && PC->RequestTransform(AHeroPlayerController::FormMech);
+		return PC && PC->SummonMech();
 
 	case EnergyDisc:
-	{
-		if (!Disc || !Disc->IsHeld())
-		{
-			return false;
-		}
-		const FVector Origin = GetActorLocation() + FVector(0.f, 0.f, 40.f) + GetCameraForward() * 60.f;
-		TArray<ACombatCharacter*> Targets = HeroCombat::FindEnemies(this, GetActorLocation(), Disc->MaxDistance, GetControlRotation().Vector(), 0.6f);
-		Targets.SetNum(FMath::Min(Targets.Num(), 3));
-		const FVector Aim = Targets.Num() > 0 ? Targets[0]->GetActorLocation() : GetAimPoint(Disc->MaxDistance);
-		Disc->SetActorLocation(Origin);
-		Disc->SetActorHiddenInGame(false);
-		Disc->Throw(Aim - Origin, Targets, 18.f * AttackPower);
-		return true;
-	}
-
 	case Shockwave:
+	case Repulsor:
 	{
-		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		HitArea(Feet, 650.f, 22.f, 900.f, 500.f, 0.9f);
-		AHeroFX::SpawnShockwave(World, Feet, 650.f, HeroColor, 0.4f);
-		AddCameraShake(10.f);
+		if (Slot==EnergyDisc && (!Disc || !Disc->IsHeld())) { return false; }
+		SetActorRotation(FRotator(0,GetControlRotation().Yaw,0));
+		// Match the authored reach or ground-contact frame.
+		FTimerHandle Release;
+		World->GetTimerManager().SetTimer(Release,FTimerDelegate::CreateUObject(this,&AHero_Prime::ReleaseCast,Slot),.19f,false);
 		return true;
 	}
 
@@ -187,9 +224,44 @@ bool AHero_Prime::PerformAbility(int32 Slot)
 		}
 		GetCharacterMovement()->Velocity = Dir * 900.f;
 		SetInvulnerable(0.3f);
-		AHeroFX::SpawnBeam(World, From, GetActorLocation(), HeroColor, 14.f, 0.25f);
-		AHeroFX::SpawnShockwave(World, GetActorLocation(), 180.f, HeroColor, 0.25f);
+		APowerEffect::Play(EPowerEffect::Blink,this,From,.64f,nullptr,GetActorLocation(),1.f,Casts[Blink]);
 		return true;
+	}
+
+	default:
+		return Super::PerformAbility(Slot);
+	}
+}
+
+void AHero_Prime::ReleaseCast(int32 Slot)
+{
+	if (IsDead() || !IsActorTickEnabled() || !IsPlayerControlled()) { return; }
+	UWorld* World=GetWorld();
+	switch (Slot)
+	{
+	case EnergyDisc:
+	{
+		if (!Disc || !Disc->IsHeld())
+		{
+			return;
+		}
+		const FVector Origin = GetMesh()->GetSocketLocation(TEXT("hand_r"));
+		TArray<ACombatCharacter*> Targets = HeroCombat::FindEnemies(this, GetActorLocation(), Disc->MaxDistance, GetControlRotation().Vector(), 0.6f);
+		Targets.SetNum(FMath::Min(Targets.Num(), 3));
+		const FVector Aim = Targets.Num() > 0 ? Targets[0]->GetActorLocation() : GetAimPoint(Disc->MaxDistance);
+		Disc->SetActorLocation(Origin);
+		Disc->SetActorHiddenInGame(false);
+		Disc->Throw(Aim - Origin, Targets, 18.f * AttackPower);
+		break;
+	}
+
+	case Shockwave:
+	{
+		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		HitArea(Feet, 650.f, 22.f, 900.f, 500.f, 0.9f);
+		APowerEffect::Play(EPowerEffect::Quake,this,Feet,1.06f);
+		AddCameraShake(10.f);
+		break;
 	}
 
 	case Repulsor:
@@ -198,18 +270,20 @@ bool AHero_Prime::PerformAbility(int32 Slot)
 		const FVector Target = GetAimPoint(5000.f);
 		const FVector Dir = (Target - Palm).GetSafeNormal();
 		SetActorRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
-		AHeroFX::SpawnBeam(World, Palm, Target, HeroColor, 12.f, 0.15f);
+		FVector Contact=Target;
+		bool bHit=FVector::DistSquared(Palm,Target)<FMath::Square(4820.f);
 		if (ACombatCharacter* Enemy = HeroCombat::TraceEnemy(this, Palm, Target + Dir * 50.f, 60.f))
 		{
 			FCombatHit Shot = MakeHit(18.f, 0.5f);
 			Shot.Knockback = Dir.GetSafeNormal2D() * 700.f + FVector(0.f, 0.f, 200.f);
 			Enemy->ReceiveHit(Shot, this);
+			Contact=Enemy->GetActorLocation()+FVector(0,0,24);
+			bHit=true;
 		}
+		APowerEffect::Play(EPowerEffect::Beam,this,Palm,.32f,nullptr,Contact,bHit ? 1.f : 0.f);
 		ApplyRadialPush(Target, 220.f, 900.f);
-		return true;
+		break;
 	}
 
-	default:
-		return Super::PerformAbility(Slot);
 	}
 }

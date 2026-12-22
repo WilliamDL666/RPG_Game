@@ -1,6 +1,7 @@
 #include "HeroPlayerController.h"
 
 #include "CityInfo.h"
+#include "UnrealClient.h"
 #include "EnhancedInputComponent.h"
 #include "EngineUtils.h"
 #include "EnhancedInputSubsystems.h"
@@ -8,6 +9,10 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Hero_Prime.h"
+#include "EnemyCharacter.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
+#include "HeroVisuals.h"
 #include "HeroHUD.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
@@ -54,6 +59,13 @@ void AHeroPlayerController::BeginPlay()
 	}
 	LoadLoadout();
 
+	bTestClock = FParse::Param(FCommandLine::Get(), TEXT("HvTestClock"));
+	// Only the isolated game process started by run.ps1 uses deterministic capture.
+	if (bTestClock && FParse::Param(FCommandLine::Get(),TEXT("HvCapture24")) && !GIsEditor)
+	{
+		FApp::SetFixedDeltaTime(1.0/24.0);
+		FApp::SetUseFixedTimeStep(true);
+	}
 	FString Script;
 	if (FParse::Value(FCommandLine::Get(), TEXT("HvScript="), Script))
 	{
@@ -116,16 +128,18 @@ const AHeroCharacter* AHeroPlayerController::GetBaseHeroDefaults() const
 bool AHeroPlayerController::RequestTransform(int32 Form)
 {
 	const AHeroCharacter* Hero = GetHero();
-	if (!Hero || Hero->IsDead() || Form == CurrentHeroIndex || !Roster.IsValidIndex(Form) || PendingForm != INDEX_NONE)
+	if (InTransfer() || Form == FormMech || CurrentHeroIndex == FormMech || !Hero || Hero->IsDead() || Form == CurrentHeroIndex || !Roster.IsValidIndex(Form) || PendingForm != INDEX_NONE)
 	{
 		return false;
 	}
 	PendingForm = Form;
+	TransferAt = GetWorld()->GetTimeSeconds() + (Form==FormTitan ? .37f : 0.f);
 	return true;
 }
 
 void AHeroPlayerController::RevertForm()
 {
+	if (CurrentHeroIndex == FormMech) { HvBoard(); return; }
 	if (CurrentHeroIndex != FormBase && GetWorld()->GetTimeSeconds() - LastSwitchTime > 1.f)
 	{
 		RequestTransform(FormBase);
@@ -134,7 +148,12 @@ void AHeroPlayerController::RevertForm()
 
 void AHeroPlayerController::OnHeroDowned(AHeroCharacter* Hero)
 {
-	// One hero, one life bar: going down in any form sends you back to the start as yourself.
+	PendingForm=INDEX_NONE;
+	if (Hero == Machine.Get() && Pilot.IsValid())
+	{
+		EndRide(true);
+		return;
+	}
 	if (CurrentHeroIndex != FormBase)
 	{
 		DoSwitch(FormBase, true);
@@ -144,6 +163,8 @@ void AHeroPlayerController::OnHeroDowned(AHeroCharacter* Hero)
 
 void AHeroPlayerController::Respawn()
 {
+	PendingForm=INDEX_NONE;
+	if (auto* Prime=Cast<AHero_Prime>(GetPawn())) { Prime->ReleasePowers(); }
 	for (int32 i = 0; i < Roster.Num(); ++i)
 	{
 		HeroStates[i].Health = Roster[i]->GetDefaultObject<AHeroCharacter>()->MaxHealth;
@@ -166,7 +187,8 @@ void AHeroPlayerController::Respawn()
 
 void AHeroPlayerController::DoSwitch(int32 Index, bool bForced)
 {
-	if (!Roster.IsValidIndex(Index) || !Roster[Index] || Index == CurrentHeroIndex)
+	if (Index == FormMech) { SummonMech(); return; }
+	if (InTransfer() || CurrentHeroIndex == FormMech || !Roster.IsValidIndex(Index) || !Roster[Index] || Index == CurrentHeroIndex)
 	{
 		return;
 	}
@@ -242,7 +264,7 @@ void AHeroPlayerController::LoadLoadout()
 
 	FString Saved;
 	TArray<FString> Parts;
-	if (FParse::Value(FCommandLine::Get(), TEXT("Loadout="), Saved) || GConfig->GetString(TEXT("HeroVerse"), TEXT("Loadout"), Saved, GGameUserSettingsIni))
+	if (FParse::Value(FCommandLine::Get(), TEXT("Loadout="), Saved, false) || GConfig->GetString(TEXT("HeroVerse"), TEXT("Loadout"), Saved, GGameUserSettingsIni))
 	{
 		Saved.ParseIntoArray(Parts, TEXT(","));
 	}
@@ -271,9 +293,12 @@ void AHeroPlayerController::AssignPower(int32 Slot, int32 AbilityIndex)
 	Loadout[Slot] = AbilityIndex;
 	MenuSelection = INDEX_NONE;
 
-	GConfig->SetString(TEXT("HeroVerse"), TEXT("Loadout"),
-		*FString::JoinBy(Loadout, TEXT(","), [](int32 Index) { return FString::FromInt(Index); }), GGameUserSettingsIni);
-	GConfig->Flush(false, GGameUserSettingsIni);
+	if (!bTestClock)
+	{
+		GConfig->SetString(TEXT("HeroVerse"), TEXT("Loadout"),
+			*FString::JoinBy(Loadout, TEXT(","), [](int32 Index) { return FString::FromInt(Index); }), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 
 	if (AHeroCharacter* Hero = GetHero(); Hero && CurrentHeroIndex == FormBase)
 	{
@@ -283,6 +308,7 @@ void AHeroPlayerController::AssignPower(int32 Slot, int32 AbilityIndex)
 
 void AHeroPlayerController::TogglePowerMenu()
 {
+	if (InTransfer()) { return; }
 	bMenuOpen = !bMenuOpen;
 	MenuSelection = INDEX_NONE;
 	// The world crawls while you choose.
@@ -308,8 +334,9 @@ void AHeroPlayerController::OnLanguage()
 
 void AHeroPlayerController::OnViewToggle()
 {
-	if (AHeroCharacter* Hero = GetHero())
+	if (AHeroCharacter* Hero = GetHero(); Hero && !InTransfer() && !bMenuOpen)
 	{
+		EndDetailView();
 		Hero->HandleViewToggle();
 	}
 }
@@ -335,6 +362,50 @@ void AHeroPlayerController::HvAct(const FString& What)
 	else if (What == TEXT("move")) { Hero->HandleAbilityPressed(); }
 	else if (What == TEXT("jump")) { Hero->HandleJumpPressed(); }
 	else if (What == TEXT("charge")) { Hero->UltimateCharge = 100.f; }
+	else if (bTestClock && What==TEXT("rush")) { Hero->HandleSprint(true); Hero->HandleAttack(); Hero->HandleSprint(false); }
+	else if (bTestClock && (What==TEXT("spar") || What==TEXT("partner") || What==TEXT("receiver")))
+	{
+		const FVector F=FRotator(0,GetControlRotation().Yaw,0).Vector();
+		const float Dist=What==TEXT("spar")?226.f:What==TEXT("partner")?625.f:1400.f;
+		if (auto* Bot=AEnemyCharacter::Spawn(GetWorld(),EEnemyKind::Soldier,Hero->GetActorLocation()+F*Dist+FVector(0,0,10)))
+		{
+			Bot->SetActorRotation((-F).Rotation());
+			Bot->Bind(4.f);
+		}
+	}
+	else if (bTestClock && What==TEXT("release")) { Hero->HandleJumpReleased(); }
+	else if (bTestClock && What==TEXT("descend")) { Hero->HandleDescend(true); }
+	else if (bTestClock && What==TEXT("bump"))
+	{
+		FCombatHit Hit;
+		Hit.Damage=8.f;
+		Hit.Knockback=FVector(-60,110,210);
+		Hero->ReceiveHit(Hit,nullptr);
+	}
+	else if (bTestClock && What==TEXT("targets"))
+	{
+		const FVector F=FRotator(0,GetControlRotation().Yaw,0).Vector();
+		for(int32 N=-1;N<=1;N++)
+		{
+			const FVector Place=Hero->GetActorLocation()+F*(1210.+N*170.)+(FVector::UpVector^F)*N*333.+FVector(0,0,40);
+			if (auto* Bot=GetWorld()->SpawnActor<AEnemyCharacter>(Place,(-F).Rotation()))
+			{
+				Bot->Bind(1.4f);
+			}
+		}
+	}
+	else if (bTestClock && What==TEXT("crate"))
+	{
+		const FVector At=Hero->GetActorLocation()+FRotator(0,GetControlRotation().Yaw,0).Vector()*780.f;
+		if (auto* Crate=GetWorld()->SpawnActor<AStaticMeshActor>(At,FRotator::ZeroRotator))
+		{
+			auto* Body=Crate->GetStaticMeshComponent();
+			Body->SetMobility(EComponentMobility::Movable);
+			Body->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Body->SetCollisionProfileName(TEXT("PhysicsActor"));
+			Body->SetSimulatePhysics(true);
+		}
+	}
 }
 
 void AHeroPlayerController::HvPower(int32 Slot)
@@ -342,20 +413,35 @@ void AHeroPlayerController::HvPower(int32 Slot)
 	ActivateAbility(Slot);
 }
 
+void AHeroPlayerController::HvShot(const FString& ShotName)
+{
+	if (!bTestClock || ShotName.IsEmpty()) { return; }
+	for (const TCHAR Ch : ShotName)
+	{
+		if (!FChar::IsAlnum(Ch) && Ch != TEXT('_') && Ch != TEXT('-')) { return; }
+	}
+	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Shots") / (ShotName + TEXT(".png")));
+	FScreenshotRequest::RequestScreenshot(Path, false, false);
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: frame %.2f %s %s flying=%d hp=%.1f"), TestTime, *ShotName,
+		*GetNameSafe(GetPawn()),GetHero() && GetHero()->GetCharacterMovement()->IsFlying(),GetHero() ? GetHero()->Health : 0.f);
+}
+
 void AHeroPlayerController::RunDebugScript()
 {
-	const float Now = GetWorld()->GetRealTimeSeconds();
+	const float Now = bTestClock ? TestTime : GetWorld()->GetRealTimeSeconds();
 	while (DebugScript.Num() > 0 && Now >= DebugScript[0].Key)
 	{
 		const FString Command = DebugScript[0].Value;
 		DebugScript.RemoveAt(0);
 		UE_LOG(LogTemp, Log, TEXT("HeroVerse: script %s"), *Command);
 		ConsoleCommand(Command);
+		if (Command.StartsWith(TEXT("HvShot "))) { break; }
 	}
 }
 
 void AHeroPlayerController::ActivateAbility(int32 Slot)
 {
+	if (InTransfer() || PendingForm!=INDEX_NONE) { return; }
 	AHeroCharacter* Hero = GetHero();
 	if (bMenuOpen)
 	{
@@ -388,8 +474,10 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 		Hero->Health = FMath::Min(Hero->MaxHealth, Hero->Health + Hero->MaxHealth * RegenPerSecond * DeltaTime);
 	}
 
+	TickMech(DeltaTime);
+	TestTime += DeltaTime;
 	RunDebugScript();
-	if (PendingForm != INDEX_NONE)
+	if (PendingForm != INDEX_NONE && Now>=TransferAt)
 	{
 		const int32 Form = PendingForm;
 		PendingForm = INDEX_NONE;
@@ -402,7 +490,7 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 		PendingStartHero = INDEX_NONE;
 	}
 	UpdateObjectives();
-	UpdateFallRecovery();
+	if (!InTransfer()) { UpdateFallRecovery(); }
 }
 
 void AHeroPlayerController::UpdateFallRecovery()
@@ -547,6 +635,12 @@ void AHeroPlayerController::CreateInputAssets()
 	MapKey(MappingContext, AbilityAction, EKeys::RightMouseButton);
 	MapKey(MappingContext, DescendAction, EKeys::LeftControl);
 	MapKey(MappingContext, MenuAction, EKeys::Tab);
+	BoardAction = MakeAction(this, TEXT("IA_Board"), EInputActionValueType::Boolean);
+	ConvertAction = MakeAction(this, TEXT("IA_Convert"), EInputActionValueType::Boolean);
+	MapKey(MappingContext, BoardAction, EKeys::F);
+	MapKey(MappingContext, BoardAction, EKeys::Gamepad_DPad_Left);
+	MapKey(MappingContext, ConvertAction, EKeys::G);
+	MapKey(MappingContext, ConvertAction, EKeys::Gamepad_DPad_Right);
 	MapKey(MappingContext, RevertAction, EKeys::V);
 	MapKey(MappingContext, LanguageAction, EKeys::L);
 	MapKey(MappingContext, ViewAction, EKeys::C);
@@ -595,6 +689,8 @@ void AHeroPlayerController::SetupInputComponent()
 		return;
 	}
 
+	Input->BindAction(BoardAction, ETriggerEvent::Started, this, &AHeroPlayerController::HvBoard);
+	Input->BindAction(ConvertAction, ETriggerEvent::Started, this, &AHeroPlayerController::HvFold);
 	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AHeroPlayerController::OnMove);
 	Input->BindAction(MoveAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnMove);
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AHeroPlayerController::OnLook);
@@ -622,6 +718,7 @@ void AHeroPlayerController::SetupInputComponent()
 
 void AHeroPlayerController::OnMove(const FInputActionValue& Value)
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero())
 	{
 		Hero->HandleMove(bMenuOpen ? FVector2D::ZeroVector : Value.Get<FVector2D>());
@@ -630,6 +727,7 @@ void AHeroPlayerController::OnMove(const FInputActionValue& Value)
 
 void AHeroPlayerController::OnLook(const FInputActionValue& Value)
 {
+	if (InTransfer()) { return; }
 	if (bMenuOpen)
 	{
 		return;
@@ -641,6 +739,7 @@ void AHeroPlayerController::OnLook(const FInputActionValue& Value)
 
 void AHeroPlayerController::OnJumpStarted()
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleJumpPressed(); }
 }
 
@@ -651,6 +750,7 @@ void AHeroPlayerController::OnJumpCompleted()
 
 void AHeroPlayerController::OnSprintStarted()
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleSprint(true); }
 }
 
@@ -661,6 +761,7 @@ void AHeroPlayerController::OnSprintCompleted()
 
 void AHeroPlayerController::OnAbilityStarted()
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleAbilityPressed(); }
 }
 
@@ -671,6 +772,7 @@ void AHeroPlayerController::OnAbilityCompleted()
 
 void AHeroPlayerController::OnDescendStarted()
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleDescend(true); }
 }
 
@@ -681,6 +783,7 @@ void AHeroPlayerController::OnDescendCompleted()
 
 void AHeroPlayerController::OnAttack()
 {
+	if (InTransfer()) { return; }
 	if (bMenuOpen)
 	{
 		// Click a power to pick it, then a key slot to bind it there.
@@ -704,6 +807,7 @@ void AHeroPlayerController::OnAttack()
 
 void AHeroPlayerController::OnDiveStarted()
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleDive(true); }
 }
 
@@ -714,5 +818,6 @@ void AHeroPlayerController::OnDiveCompleted()
 
 void AHeroPlayerController::OnZip()
 {
+	if (InTransfer()) { return; }
 	if (AHeroCharacter* Hero = GetHero()) { Hero->HandleZip(); }
 }

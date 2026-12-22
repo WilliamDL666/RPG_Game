@@ -10,11 +10,12 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Pawn.h"
 #include "HeroFX.h"
+#include "PowerEffect.h"
 
 bool UTimeStop::IsExempt(const AActor* Actor) const
 {
 	if (!Actor || Actor->IsA<AController>() || Actor->IsA<AInfo>() || Actor->IsA<AHUD>()
-		|| Actor->IsA<APlayerCameraManager>() || Actor->IsA<AHeroFX>())
+		|| Actor->IsA<APlayerCameraManager>() || Actor->IsA<AHeroFX>() || Actor->IsA<APowerEffect>())
 	{
 		return true;
 	}

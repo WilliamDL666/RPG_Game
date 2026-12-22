@@ -101,4 +101,5 @@ private:
 
 	void PlayClip(UAnimSequence* Anim, float Rate, float BackToBlueprintAfter);
 	FTimerHandle ClipTimer;
+	FTimerHandle RiseTimer;
 };

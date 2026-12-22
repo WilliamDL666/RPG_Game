@@ -36,6 +36,7 @@ private:
 	void DrawTimeStop();
 	void DrawCockpit();
 	/** One hexagonal power button (icon or glyph), shared by the ability bar and the menu. */
+	void PowerGlyph(const FString& Key, float X, float Y, float R, FLinearColor Tint);
 	void PowerIcon(const struct FHeroAbility& Ability, float CX, float CY, float R, const FLinearColor& Border, const FLinearColor& Tint);
 	/** Draws Str wrapped to MaxWidth; returns the height used. */
 	float WrappedText(const FString& Str, float X, float Y, float Size, float MaxWidth, const FLinearColor& Color);

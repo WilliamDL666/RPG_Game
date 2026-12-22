@@ -35,6 +35,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual bool PerformAbility(int32 Slot) override;
+	void ReleaseTraversal();
 
 	// --- Swing ---
 	UPROPERTY(EditDefaultsOnly, Category = "Hero|Swing")

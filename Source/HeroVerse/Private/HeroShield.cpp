@@ -5,6 +5,8 @@
 #include "CombatCharacter.h"
 #include "HeroCombat.h"
 #include "HeroVisuals.h"
+#include "Hero_Prime.h"
+#include "PowerEffect.h"
 
 namespace
 {
@@ -43,13 +45,15 @@ void AHeroShield::BeginPlay()
 	Super::BeginPlay();
 
 	// Shield face points along +X. The engine cylinder's axis is Z, so pitch each disc 90 degrees.
+	const bool bEnergy=Cast<AHero_Prime>(GetOwner())!=nullptr;
 	for (const FShieldRing& Ring : Rings)
 	{
 		const float Diameter = Ring.Radius * 2.f / 100.f;
 		HeroVisuals::AddPart(this, Spinner, NAME_None, HeroVisuals::Cylinder(),
 			FVector(Ring.Front, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(Diameter, Diameter, 0.03f),
-			HeroVisuals::MakeSolid(this, Ring.Color, 0.9f, 0.3f));
+			HeroVisuals::MakeSolid(this, bEnergy ? (Ring.Radius>35.f ? FLinearColor(.93f,.28f,.025f) : FLinearColor(.04f,.052f,.081f)) : Ring.Color, 0.9f, 0.3f));
 	}
+	if(bEnergy) {return;}
 	// Center star, approximated by three crossed bars.
 	for (float Roll : { 0.f, 72.f, 144.f })
 	{
@@ -61,6 +65,7 @@ void AHeroShield::BeginPlay()
 
 void AHeroShield::Stow(AActor* Holder)
 {
+	if(Wake.IsValid()) {Wake->Finish(); Wake.Reset();}
 	HolderActor = Holder;
 	State = EState::Held;
 	SetFlying(false);
@@ -91,6 +96,11 @@ void AHeroShield::Throw(const FVector& Direction, const TArray<ACombatCharacter*
 	Bounces = 0;
 	State = EState::Outgoing;
 	SetFlying(true);
+	if(Cast<AHero_Prime>(HolderActor.Get()))
+	{
+		Spinner->SetRelativeRotation(FRotator(72,0,0));
+		Wake=APowerEffect::Play(EPowerEffect::Disc,this,GetActorLocation(),0.f,Spinner);
+	}
 }
 
 void AHeroShield::SetFlying(bool bFlying)
@@ -152,6 +162,7 @@ void AHeroShield::Tick(float DeltaSeconds)
 				Comp->AddImpulse(FlyDirection * HitPushSpeed + FVector(0.f, 0.f, 300.f), NAME_None, true);
 			}
 			// Ricochet, like the comics.
+			if(Wake.IsValid()) {APowerEffect::Play(EPowerEffect::Contact,this,Hit.ImpactPoint,.31f);}
 			FlyDirection = FlyDirection.MirrorByVector(Hit.ImpactNormal).GetSafeNormal();
 			SetActorRotation(FlyDirection.Rotation());
 			if (++Bounces > MaxBounces)
@@ -199,5 +210,6 @@ void AHeroShield::StrikeEnemiesNear(const FVector& Where)
 		Hit.HitStop = 0.06f;
 		Hit.Knockback = FlyDirection.GetSafeNormal2D() * 700.f + FVector(0.f, 0.f, 250.f);
 		Enemy->ReceiveHit(Hit, Thrower);
+		if(Wake.IsValid()) {APowerEffect::Play(EPowerEffect::Contact,this,Where,.34f);}
 	}
 }

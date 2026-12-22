@@ -1,0 +1,294 @@
+#include "Hero_Prime.h"
+
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "EnemyCharacter.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "HeroCombat.h"
+#include "HeroFX.h"
+#include "PowerEffect.h"
+#include "TimeStop.h"
+#include "TimerManager.h"
+
+namespace
+{
+	TArray<UPrimitiveComponent*> LooseBodies(const AActor* Source, FVector At, float Range)
+	{
+		FCollisionObjectQueryParams Types;
+		Types.AddObjectTypesToQuery(ECC_PhysicsBody);
+		Types.AddObjectTypesToQuery(ECC_WorldDynamic);
+		Types.AddObjectTypesToQuery(ECC_Vehicle);
+		TArray<FOverlapResult> Results;
+		TArray<UPrimitiveComponent*> Bodies;
+		Source->GetWorld()->OverlapMultiByObjectType(Results,At,FQuat::Identity,Types,FCollisionShape::MakeSphere(Range),
+			FCollisionQueryParams(SCENE_QUERY_STAT(LiftTargets),false,Source));
+		for (const auto& Hit:Results)
+		{
+			UPrimitiveComponent* Body=Hit.GetComponent();
+			if (Body && Body->IsSimulatingPhysics() && !Cast<APawn>(Hit.GetActor()))
+			{
+				Bodies.AddUnique(Body);
+			}
+		}
+		return Bodies;
+	}
+	bool VisibleFrom(const AActor* Hero, const AActor* Target, FVector From, FVector To)
+	{
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(PowerSight),false,Hero);
+		Q.AddIgnoredActor(Target);
+		return !Hero->GetWorld()->LineTraceTestByChannel(From,To,ECC_Visibility,Q);
+	}
+}
+
+bool AHero_Prime::ToggleLift()
+{
+	if (HoldTime>0.f) { DropLift(true); return true; }
+	if (GetWorld()->GetSubsystem<UTimeStop>()->IsActive()) { return false; }
+	const FVector Eye=GetActorLocation()+FVector(0,0,42);
+	const FVector Dir=GetControlRotation().Vector();
+	float Best=.69f;
+	auto Pick=[&](AActor* Target,FVector Center)
+	{
+		const FVector Delta=Center-Eye;
+		const float Score=Dir.Dot(Delta.GetSafeNormal())-.000035f*Delta.Size();
+		if (Score<Best || !VisibleFrom(this,Target,Eye,Center)) { return false; }
+		Best=Score;
+		return true;
+	};
+	for (auto* Body:LooseBodies(this,Eye,2600.f))
+	{
+		if (Pick(Body->GetOwner(),Body->Bounds.Origin)) { HeldBody=Body; }
+	}
+	for (auto* Enemy:HeroCombat::FindEnemies(this,Eye,2600.f,Dir,.7f))
+	{
+		if (Pick(Enemy,Enemy->GetActorLocation()))
+		{
+			HeldEnemy=Enemy;
+			HeldBody.Reset();
+		}
+	}
+	if (!HeldBody.IsValid() && !HeldEnemy.IsValid()) { return false; }
+	HoldTime=5.5f;
+	const FVector At=HeldEnemy.IsValid() ? HeldEnemy->GetActorLocation() : HeldBody->Bounds.Origin;
+	USceneComponent* Held=HeldEnemy.IsValid() ? HeldEnemy->GetRootComponent() : HeldBody.Get();
+	LiftAura=APowerEffect::Play(EPowerEffect::Lift,this,At,HoldTime,Held,At,HeldEnemy.IsValid()?81.f:float(Held->Bounds.SphereRadius));
+	UE_LOG(LogTemp,Log,TEXT("HeroVerse: lifting %s at %s"),HeldEnemy.IsValid()?*HeldEnemy->GetName():*HeldBody->GetOwner()->GetName(),*At.ToString());
+	return true;
+}
+
+void AHero_Prime::DropLift(bool bThrow, bool bSlam)
+{
+	if (LiftAura.IsValid()) { LiftAura->Finish(); }
+	if (auto* Node=GetMesh()->GetSingleNodeInstance(); Node && Node->GetCurrentAsset()==Casts[Telekinesis])
+	{
+		if (bInFlight) { PlayPose(Casts[FreeFlight],true); }
+		else { ResumeLocomotion(); }
+	}
+	if (auto* Enemy=HeldEnemy.Get(); Enemy && !Enemy->IsDead())
+	{
+		if (bThrow) { LaunchHeld(Cast<UPrimitiveComponent>(Enemy->GetRootComponent()),bSlam); }
+		else {Enemy->GetCharacterMovement()->StopMovementImmediately();}
+	}
+	else if (auto* Body=HeldBody.Get(); Body && Body->IsSimulatingPhysics())
+	{
+		if(bThrow) {LaunchHeld(Body,bSlam);}
+		else {Body->SetPhysicsLinearVelocity(FVector::ZeroVector);}
+	}
+	HeldBody.Reset();
+	HeldEnemy.Reset();
+	LiftAura.Reset();
+	HoldTime=0.f;
+}
+
+void AHero_Prime::ToggleFlight()
+{
+	UCharacterMovementComponent* Move=GetCharacterMovement();
+	bInFlight=!bInFlight;
+	bRise=bSink=false;
+	if (bInFlight)
+	{
+		ReleaseTraversal();
+		Move->SetMovementMode(MOVE_Flying);
+		Move->Velocity.Z=1040.f;
+		Move->bOrientRotationToMovement=false;
+		Move->BrakingDecelerationFlying=2300.f;
+		PlayPose(Casts[FreeFlight],true);
+		FlightWake=APowerEffect::Play(EPowerEffect::Flight,this,GetActorLocation(),0.f);
+	}
+	else
+	{
+		if(FlightWake.IsValid()) { FlightWake->Finish(.235f); FlightWake.Reset(); }
+		Move->SetMovementMode(MOVE_Falling);
+		Move->bOrientRotationToMovement=true;
+		Move->Velocity=Move->Velocity.GetClampedToMaxSize(1300);
+		ResumeLocomotion();
+		ResetMeshTransform();
+	}
+	UE_LOG(LogTemp,Log,TEXT("HeroVerse: free flight %d at %s"),bInFlight,*GetActorLocation().ToString());
+}
+
+void AHero_Prime::ReleasePowers()
+{
+	CancelStrike();
+	StopThrown();
+	if (HoldTime>0.f) { DropLift(false); }
+	if (bInFlight) { ToggleFlight(); }
+	ReleaseTraversal();
+	if(WellAura.IsValid()) { WellAura->Finish(.14f); WellAura.Reset(); }
+	WellRemaining=0.f;
+}
+
+void AHero_Prime::HandleMove(const FVector2D& Input)
+{
+	if (!bInFlight) { Super::HandleMove(Input); return; }
+	LastMoveInput=Input;
+	AddMovementInput(GetCameraForward(false),Input.Y);
+	AddMovementInput(GetCameraRight(),Input.X);
+}
+void AHero_Prime::HandleDescend(bool bPressed)
+{
+	if (bInFlight) { bSink=bPressed; }
+	else { if(bPressed) {CancelStrike();} Super::HandleDescend(bPressed); }
+}
+void AHero_Prime::HandleJumpPressed()
+{
+	if (bInFlight) { bRise=true; }
+	else { Super::HandleJumpPressed(); }
+}
+void AHero_Prime::HandleJumpReleased() { bRise=false; Super::HandleJumpReleased(); }
+void AHero_Prime::HandleAbilityPressed() { if (!bInFlight) { Super::HandleAbilityPressed(); } }
+void AHero_Prime::HandleZip() { if (!bInFlight) { Super::HandleZip(); } }
+void AHero_Prime::HandleDive(bool bPressed) { if (!bInFlight) { Super::HandleDive(bPressed); } }
+FString AHero_Prime::GetTraversalHint() const
+{
+	return bInFlight ? TEXT("Space up  |  Ctrl down  |  Shift boost") : Super::GetTraversalHint();
+}
+
+void AHero_Prime::TickPowers(float Dt)
+{
+	if (bInFlight && (!Loadout.Contains(FreeFlight) || IsDead())) { ToggleFlight(); }
+	if (bInFlight)
+	{
+		auto* Move=GetCharacterMovement();
+		Move->MaxFlySpeed=bSprinting ? 4800.f : 2400.f;
+		AddMovementInput(FVector::UpVector,float(bRise)-float(bSink));
+		SetActorRotation(FRotator(0,GetControlRotation().Yaw,0));
+		const double Lean=FMath::Clamp(GetVelocity().Size2D()/2400.,0.,1.);
+		const auto Tilt=FRotator(-Lean*59.,0,LastMoveInput.X*Lean*17.).Quaternion();
+		GetMesh()->SetRelativeLocationAndRotation(Tilt.RotateVector(FVector(0,0,-96)),Tilt*FRotator(0,-90,0).Quaternion());
+		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView,BaseFieldOfView+float(Lean)*14.f,Dt,4.f));
+		if (bSink && GetWorld()->LineTraceTestByChannel(GetActorLocation(),GetActorLocation()-FVector(0,0,128),ECC_Visibility,
+			FCollisionQueryParams(SCENE_QUERY_STAT(PrimeLand),false,this))) { ToggleFlight(); }
+	}
+	if (!GetWorld()->GetSubsystem<UTimeStop>()->IsActive())
+	{
+		if (WellRemaining>0.f) { TickWell(Dt); }
+		if (!Thrown.IsEmpty()) {TickThrown(Dt);}
+	}
+	if (HoldTime<=0.f) { return; }
+	HoldTime-=Dt;
+	auto* Body=HeldBody.Get();
+	auto* Enemy=HeldEnemy.Get();
+	if (HoldTime<=0.f || IsDead() || IsStunned() || !Loadout.Contains(Telekinesis) ||
+		(!Enemy && (!Body || !Body->IsSimulatingPhysics())) || (Enemy && Enemy->IsDead()))
+	{
+		DropLift(false);
+		return;
+	}
+	const FVector Aim=GetControlRotation().Vector();
+	// Keep the arm at the authored apex while standing. Let locomotion,
+	// attacks, hit reactions and powered flight retain their own animation.
+	if (UAnimSequence* Pose=Casts[Telekinesis]; Pose && HoldTime<5.18f && !bInFlight)
+	{
+		const bool bStationary=GetCharacterMovement()->IsMovingOnGround() && GetVelocity().SizeSquared2D()<625.f;
+		if (bStationary && GetMesh()->GetAnimationMode()==EAnimationMode::AnimationBlueprint)
+		{
+			GetMesh()->PlayAnimation(Pose,false);
+		}
+		if (auto* Node=GetMesh()->GetSingleNodeInstance(); Node && Node->GetCurrentAsset()==Pose)
+		{
+			if (bStationary)
+			{
+				GetMesh()->SetPosition(Pose->GetPlayLength()*(.41f+.065f*FMath::Sin(HoldTime*4.f)),false);
+				GetMesh()->SetPlayRate(0.f);
+			}
+			else { ResumeLocomotion(); }
+		}
+	}
+	const FVector Point=GetActorLocation()+Aim*410.f+FVector(0,0,137.f+9*FMath::Sin(HoldTime*4.f));
+	const FVector Current=Enemy ? Enemy->GetActorLocation() : Body->Bounds.Origin;
+	const FVector Toward=((Point-Current)*8.f).GetClampedToMaxSize(2350.f)+GetVelocity();
+	if (Enemy)
+	{
+		if (AEnemyCharacter* Bot=Cast<AEnemyCharacter>(Enemy)) { Bot->Bind(.18f); }
+		auto* Move=Enemy->GetCharacterMovement();
+		Move->SetMovementMode(MOVE_Falling);
+		Move->Velocity=Toward;
+	}
+	else { Body->SetPhysicsLinearVelocity(Toward); }
+}
+
+void AHero_Prime::TickWell(float Dt)
+{
+	WellRemaining-=Dt;
+	WellTick-=Dt;
+	if (WellTick>0.f && WellRemaining>0.f) { return; }
+	WellTick=.066f;
+	const bool bLast=WellRemaining<=0.f;
+	int32 Captured=0;
+	for (auto* Enemy : HeroCombat::FindEnemies(this,WellCenter,830.f))
+	{
+		if (Enemy==HeldEnemy.Get() || !VisibleFrom(this,Enemy,WellCenter,Enemy->GetActorLocation())) { continue; }
+		++Captured;
+		if (bLast)
+		{
+			FCombatHit Hit=MakeHit(28.f,.6f);
+			Hit.Knockback=FVector(0,0,460.f);
+			Enemy->ReceiveHit(Hit,this);
+			continue;
+		}
+		if (auto* Bot=Cast<AEnemyCharacter>(Enemy)) { Bot->Bind(.16f); }
+		auto* Move=Enemy->GetCharacterMovement();
+		Move->SetMovementMode(MOVE_Falling);
+		Move->Velocity=((WellCenter-Enemy->GetActorLocation())*4.5).GetClampedToMaxSize(1650.)+FVector(0,0,92);
+	}
+	for(auto* Body:LooseBodies(this,WellCenter,830.f))
+	{
+		if (Body==HeldBody.Get() || !VisibleFrom(this,Body->GetOwner(),WellCenter,Body->Bounds.Origin)) { continue; }
+		const FVector V=((WellCenter-Body->Bounds.Origin)*4.).GetClampedToMaxSize(1450.);
+		Body->SetPhysicsLinearVelocity(bLast ? FVector(0,0,220) : V+FVector(0,0,80));
+		++Captured;
+	}
+	if (bLast)
+	{
+		APowerEffect::Play(EPowerEffect::Implode,this,WellCenter,.51f);
+		AHeroFX::Sound(GetWorld(),WellCenter,EHeroCue::Rupture,.76f);
+		UE_LOG(LogTemp,Log,TEXT("HeroVerse: gravity well finished with %d visible targets"),Captured);
+	}
+}
+
+void AHero_Prime::ShowCast(int32 Slot)
+{
+	if (Slot==Telekinesis && HoldTime>0.f && !bInFlight)
+	{
+		// The hold owns this pose until movement or release. A generic
+		// one-shot timer would briefly lower the arms mid-suspension.
+		ResumeLocomotion();
+		GetMesh()->PlayAnimation(Casts[Slot],false);
+		GetMesh()->SetPlayRate(1.f);
+	}
+	else if (Slot!=FreeFlight) { PlayOneShot(Casts[Slot],1.f); }
+	if (Slot!=GravityWell && !(Slot==Telekinesis && HoldTime<=0.f)) { AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Cast,.79f+.052f*Slot); }
+	if (Slot==Repulsor || Slot==EnergyDisc)
+	{
+		APowerEffect::Play(EPowerEffect::Charge,this,GetActorLocation(),.246f,nullptr,FVector::ZeroVector,Slot==Repulsor?1.f:-1.f);
+	}
+	if (Slot==TitanForm)
+	{
+		APowerEffect::Play(EPowerEffect::Growth,this,GetActorLocation()-FVector(0,0,85),1.15f);
+	}
+}

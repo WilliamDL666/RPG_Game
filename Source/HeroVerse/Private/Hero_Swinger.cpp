@@ -10,6 +10,7 @@
 #include "EnemyCharacter.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
+#include "PowerEffect.h"
 #include "HeroVisuals.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -131,7 +132,6 @@ void AHero_Swinger::HandleAbilityReleased()
 bool AHero_Swinger::PerformAbility(int32 Slot)
 {
 	UWorld* World = GetWorld();
-	const float Now = World->GetTimeSeconds();
 
 	if (Slot == 0)
 	{
@@ -142,8 +142,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 			FCombatHit Hit = MakeHit(8.f, 1.2f);
 			Hit.Knockback = ToHero.GetSafeNormal2D() * FMath::Min(ToHero.Size() * 2.f, 2400.f) + FVector(0.f, 0.f, 350.f);
 			Enemy->ReceiveHit(Hit, this);
-			FlashWebTarget = Enemy->GetActorLocation();
-			FlashWebUntil = Now + 0.25f;
+			APowerEffect::Play(EPowerEffect::Pull,this,GetActorLocation(),.51f,Enemy->GetRootComponent());
 			return true;
 		}
 
@@ -177,8 +176,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 		}
 		const FVector ToHero = Origin - Best->GetComponentLocation();
 		Best->AddImpulse(ToHero.GetSafeNormal() * FMath::Min(ToHero.Size() * 1.5f, 2500.f) + FVector(0.f, 0.f, 400.f), NAME_None, true);
-		FlashWebTarget = Best->GetComponentLocation();
-		FlashWebUntil = Now + 0.25f;
+		APowerEffect::Play(EPowerEffect::Pull,this,Origin,.51f,Best);
 		return true;
 	}
 
@@ -196,10 +194,11 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 		}
 		StopSwing(false);
 		const FVector To = Enemy->GetActorLocation() - GetActorLocation();
-		LaunchCharacter(To.GetSafeNormal() * FMath::Clamp(To.Size() * 3.5f, 1500.f, 4500.f) + FVector(0.f, 0.f, 200.f), true, true);
+		const FVector Dash = To.GetSafeNormal() * FMath::Clamp(To.Size() * 3.5f, 1500.f, 4500.f) + FVector(0.f, 0.f, 200.f);
+		if (InPoweredFlight()) { GetCharacterMovement()->Velocity=Dash; }
+		else { LaunchCharacter(Dash,true,true); }
 		SetInvulnerable(0.4f);
-		FlashWebTarget = Enemy->GetActorLocation();
-		FlashWebUntil = Now + 0.2f;
+		APowerEffect::Play(EPowerEffect::Dash,this,GetActorLocation(),.42f,Enemy->GetRootComponent());
 
 		TWeakObjectPtr<AHero_Swinger> Self(this);
 		TWeakObjectPtr<ACombatCharacter> Victim(Enemy);
@@ -214,6 +213,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 			Kick.Knockback = Self->GetVelocity().GetSafeNormal2D() * 1100.f + FVector(0.f, 0.f, 400.f);
 			Kick.HitStop = 0.1f;
 			Victim->ReceiveHit(Kick, Self.Get());
+			APowerEffect::Play(EPowerEffect::Contact,Self.Get(),Victim->GetActorLocation(),.37f);
 			Self->GetCharacterMovement()->Velocity *= 0.2f;
 		}, FMath::Clamp(To.Size() / 3500.f, 0.12f, 0.45f), false);
 		return true;
@@ -230,9 +230,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 		}
 		Robot->ReceiveHit(MakeHit(5.f, 0.f), this);
 		Robot->Bind(3.f);
-		AHeroFX::SpawnShockwave(World, Robot->GetActorLocation() - FVector(0.f, 0.f, 80.f), 120.f, FLinearColor(0.9f, 0.95f, 1.f), 0.5f);
-		FlashWebTarget = Robot->GetActorLocation();
-		FlashWebUntil = Now + 0.25f;
+		APowerEffect::Play(EPowerEffect::Bind,this,GetActorLocation(),3.f,Robot->GetRootComponent());
 		return true;
 	}
 
@@ -247,9 +245,9 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 			{
 				Robot->Bind(4.f);
 			}
-			AHeroFX::SpawnBeam(World, Center, Enemy->GetActorLocation(), FLinearColor(0.9f, 0.95f, 1.f), 4.f, 0.6f);
+			APowerEffect::Play(EPowerEffect::Cocoon,this,Center,4.f,Enemy->GetRootComponent());
 		}
-		AHeroFX::SpawnShockwave(World, Center - FVector(0.f, 0.f, 90.f), 900.f, FLinearColor(0.9f, 0.95f, 1.f), 0.6f);
+		APowerEffect::Play(EPowerEffect::WebField,this,Center-FVector(0,0,84.f),1.46f);
 		return true;
 	}
 
@@ -636,6 +634,14 @@ void AHero_Swinger::TickClimb(float DeltaSeconds)
 }
 
 // ---------------------------------------------------------------------------
+
+void AHero_Swinger::ReleaseTraversal()
+{
+	bWantsSwing = bDiving = false;
+	if (bClimbing) { StopClimb(); }
+	StopSwing(false);
+	HideWeb();
+}
 
 void AHero_Swinger::Tick(float DeltaSeconds)
 {

@@ -19,7 +19,7 @@
 
 namespace
 {
-	const FLinearColor ThrusterColor(1.f, 0.55f, 0.15f);
+	const FLinearColor ThrusterColor(0.12f, 0.68f, 1.f);
 	const FLinearColor ReactorColor(0.35f, 0.85f, 1.f);
 }
 
@@ -60,7 +60,7 @@ AHero_Flyer::AHero_Flyer()
 	Move->RotationRate = FRotator(0.f, 220.f, 0.f); // heavy: it turns like a machine
 
 	CameraBoom->TargetArmLength = ChaseArmLength;
-	CameraBoom->SocketOffset = FVector(0.f, 160.f, 320.f);
+	CameraBoom->SocketOffset = FVector(0.f, 100.f, 120.f);
 
 	auto AddAbility = [this](const FText& Name, const TCHAR* Glyph, float Cooldown, float Cost)
 	{
@@ -86,14 +86,27 @@ AHero_Flyer::AHero_Flyer()
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"));
 	FlightAnim = IdleAnim.Object;
 
-	// First choice: the mech built by Scripts/blender_build_mech.py. It sits on the mannequin skeleton, so the stock
-	// anim blueprint, bone names and every martial-arts clip work on it directly.
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BuiltMech(TEXT("/Game/Characters/MechBuilt/SKM_MechBuilt"));
+	// Original Manny joints plus rigid mechanical children authored in Blender.
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BuiltMech(TEXT("/Game/Characters/Vanguard/SKM_Vanguard"));
 	if (BuiltMech.Succeeded())
 	{
 		GetMesh()->SetSkeletalMeshAsset(BuiltMech.Object);
+		GetMesh()->SetBoundsScale(2.5f); // deployed span exceeds the standing physics asset
+		GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 		bTintSuit = false;
-		bModelledMech = true;
+		auto Clip = [](const TCHAR* Name)
+		{
+			const FString Path = FString(TEXT("/Game/Characters/Vanguard/")) + Name;
+			return ConstructorHelpers::FObjectFinder<UAnimSequence>(*Path).Object.Get();
+		};
+		OpenClip = Clip(TEXT("Mech_HatchOpen"));
+		ShutClip = Clip(TEXT("Mech_HatchClose"));
+		FoldClip = Clip(TEXT("Mech_TransformToVehicle"));
+		UnfoldClip = Clip(TEXT("Mech_TransformToRobot"));
+		CruiseClip = Clip(TEXT("Mech_Cruise"));
+		SeatedClip = Clip(TEXT("Pilot_Sit"));
+		static ConstructorHelpers::FObjectFinder<UAnimSequence> Leap(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Jump"));
+		LeapClip = Leap.Object;
 		// A heavier, longer string for the machine: jab, hook, uppercut, kick, then a charged haymaker.
 		SetCombo({ TEXT("attacks_punch1"), TEXT("attacks_punch2"), TEXT("Volume1_cross_uppercut"), TEXT("attacks_kick2"), TEXT("attacks_punch_chargestyle") },
 			{ 11.f, 12.f, 16.f, 18.f, 28.f });
@@ -105,47 +118,7 @@ AHero_Flyer::AHero_Flyer()
 		return;
 	}
 
-	// Otherwise a delivered model if one has been imported, or the mannequin wearing placeholder armor blocks.
-	bModelledMech = UseImportedModel(TEXT("Mech"));
-	if (bModelledMech)
-	{
-		// Its skeleton is the Mixamo one, with the animations retargeted onto it.
-		ThrusterBones = { TEXT("LeftHand"), TEXT("RightHand"), TEXT("LeftFoot"), TEXT("RightFoot") };
-		ChestBone = TEXT("Spine2");
-		HeadBone = TEXT("Head");
-		if (UAnimSequence* Idle = FindImportedAnim(TEXT("Mech"), TEXT("MM_Idle")))
-		{
-			FlightAnim = Idle;
-		}
-		AttackAnims = { FindImportedAnim(TEXT("Mech"), TEXT("attacks_punch1_UE5")), FindImportedAnim(TEXT("Mech"), TEXT("attacks_punch2_UE5")),
-			FindImportedAnim(TEXT("Mech"), TEXT("attacks_punch3_UE5")) };
-		// A heavier, longer string for the machine: jab, hook, uppercut, kick, then a charged haymaker.
-		const TArray<UAnimSequence*> Longer = { AttackAnims[0], AttackAnims[1], FindImportedAnim(TEXT("Mech"), TEXT("Volume1_cross_uppercut_UE5")),
-			FindImportedAnim(TEXT("Mech"), TEXT("attacks_kick2_UE5")), FindImportedAnim(TEXT("Mech"), TEXT("attacks_punch_chargestyle_UE5")) };
-		if (!Longer.Contains(nullptr))
-		{
-			AttackAnims.Reset();
-			for (UAnimSequence* Clip : Longer)
-			{
-				AttackAnims.Add(Clip);
-			}
-			ComboDamage = { 11.f, 12.f, 16.f, 18.f, 28.f };
-		}
-		AirAttackAnim = FindImportedAnim(TEXT("Mech"), TEXT("Volume1_MT_airspinkick_UE5"));
-		StompAnim = FindImportedAnim(TEXT("Mech"), TEXT("Volume1_footpress_UE5"));
-		CannonAnim = FindImportedAnim(TEXT("Mech"), TEXT("Volume1_jab_cross_UE5"));
-		BeamAnim = FindImportedAnim(TEXT("Mech"), TEXT("attacks_punch_chargestyle_UE5"));
-		RamAnim = FindImportedAnim(TEXT("Mech"), TEXT("attacks_Jump_kick01_UE5"));
-		ShoulderBones = { TEXT("LeftShoulder"), TEXT("RightShoulder") };
-		DodgeAnims = { FindImportedAnim(TEXT("Mech"), TEXT("avoid_Front_UE5")), FindImportedAnim(TEXT("Mech"), TEXT("avoid_back_UE5")),
-			FindImportedAnim(TEXT("Mech"), TEXT("avoid_Left_UE5")), FindImportedAnim(TEXT("Mech"), TEXT("avoid_Right_UE5")) };
-		HitReactAnim = FindImportedAnim(TEXT("Mech"), TEXT("hit_light_front_UE5"));
-		HeavyHitReactAnim = FindImportedAnim(TEXT("Mech"), TEXT("hitstrong_body_front_UE5"));
-	}
-	else
-	{
-		UseSuit(TEXT("IronMan"));
-	}
+	UE_LOG(LogTemp, Error, TEXT("HeroVerse: Missing Vanguard mesh. Run import_vanguard.py."));
 }
 
 void AHero_Flyer::BeginPlay()
@@ -166,18 +139,13 @@ void AHero_Flyer::BeginPlay()
 		UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
 		Light->SetupAttachment(GetMesh(), ThrusterBones[i]);
 		Light->SetLightColor(ThrusterColor);
-		Light->SetIntensity(9000.f);
+		Light->SetIntensity(200.f);
 		Light->SetAttenuationRadius(900.f);
 		Light->SetCastShadows(false);
 		Light->RegisterComponent();
 		ThrusterLights.Add(Light);
 	}
 	SetThrustersVisible(false);
-
-	ShieldBubble = HeroVisuals::AddPart(this, RootComponent, NAME_None, HeroVisuals::Sphere(),
-		FVector::ZeroVector, FRotator::ZeroRotator, FVector(2.4f), HeroVisuals::MakeGlowAdditive(this, ReactorColor, 0.6f));
-	ShieldBubble->SetCastShadow(false);
-	ShieldBubble->SetVisibility(false);
 }
 
 bool AHero_Flyer::IsFlying() const
@@ -236,7 +204,8 @@ void AHero_Flyer::SetThrustersVisible(bool bVisible)
 void AHero_Flyer::ApplySpeed()
 {
 	Super::ApplySpeed();
-	GetCharacterMovement()->MaxFlySpeed = bSprinting ? BoostFlySpeed : FlySpeed;
+	GetCharacterMovement()->MaxFlySpeed = bJet ? (bSprinting ? 11500.f : 6800.f) : (bSprinting ? BoostFlySpeed : FlySpeed);
+	GetCharacterMovement()->MaxAcceleration = bJet ? 8000.f : 4000.f;
 }
 
 void AHero_Flyer::HandleMove(const FVector2D& Input)
@@ -303,11 +272,17 @@ void AHero_Flyer::HandleAttack()
 	LastRepulsorTime = Now;
 	FHitResult Hit;
 	const FVector Target = GetAimPoint(6000.f, &Hit);
-	const FVector Palm = GetMesh()->GetSocketLocation(ThrusterBones[1]);
+	const FVector Palm = GetMesh()->GetSocketLocation(bJet ? FName("mech_core_r") : ThrusterBones[1]);
+	if (bJet)
+	{
+		const FVector Other = GetMesh()->GetSocketLocation(TEXT("mech_core_l"));
+		AHeroFX::SpawnBeam(GetWorld(),Other,Target,ReactorColor,9.f,.15f);
+		AHeroFX::Pattern(GetWorld(),Other,86.f,ReactorColor,.18f,EPowerShape::Flare);
+	}
 	AHeroFX::SpawnBeam(GetWorld(), Palm, Target, FLinearColor(1.f, 0.85f, 0.6f), 8.f, 0.1f);
 	if (ACombatCharacter* Enemy = HeroCombat::TraceEnemy(this, Palm, Target + (Target - Palm).GetSafeNormal() * 50.f, 50.f))
 	{
-		FCombatHit Shot = MakeHit(7.f, 0.2f);
+		FCombatHit Shot = MakeHit(bJet ? 12.f : 7.f, 0.2f);
 		Shot.Knockback = (Target - Palm).GetSafeNormal2D() * 250.f;
 		Shot.HitStop = 0.02f;
 		Enemy->ReceiveHit(Shot, this);
@@ -317,6 +292,7 @@ void AHero_Flyer::HandleAttack()
 
 float AHero_Flyer::ModifyIncomingDamage(float Damage, const FCombatHit& Hit, AActor* Source)
 {
+	if (bParked) { return 0.f; }
 	if (GetWorld()->GetTimeSeconds() < ShieldUntil)
 	{
 		AHeroFX::SpawnShockwave(GetWorld(), GetActorLocation(), 520.f, ReactorColor, 0.2f);
@@ -327,6 +303,7 @@ float AHero_Flyer::ModifyIncomingDamage(float Damage, const FCombatHit& Hit, AAc
 
 void AHero_Flyer::HandleAbilityPressed()
 {
+	if (bJet || Converting()) { return; }
 	if (IsFlying())
 	{
 		StopFlying();
@@ -402,6 +379,7 @@ bool AHero_Flyer::PerformAbility(int32 Slot)
 				AHeroFX::SpawnBeam(W, Apex, Impact, FLinearColor(1.f, 0.5f, 0.1f), 16.f, 0.22f);
 				AHeroFX::SpawnShockwave(W, Impact - FVector(0.f, 0.f, 60.f), 330.f, FLinearColor(1.f, 0.5f, 0.1f), 0.4f);
 				AHeroFX::SpawnShockwave(W, Impact - FVector(0.f, 0.f, 60.f), 170.f, FLinearColor(1.f, 0.95f, 0.7f), 0.25f);
+				AHeroFX::Sparks(W,Impact,ESpark::Explosion,.92f);
 				Self->HitArea(Impact, 330.f, 24.f, 600.f, 400.f, 0.7f);
 				Self->AddCameraShake(5.f);
 			}, 0.4f + Delay, false);
@@ -413,7 +391,8 @@ bool AHero_Flyer::PerformAbility(int32 Slot)
 	{
 		// Thrust: a rocket-assisted ram along the aim; whoever is in the way gets flattened.
 		const FVector Dir = IsFlying() ? GetControlRotation().Vector() : GetCameraForward();
-		LaunchCharacter(Dir * 3800.f, true, true);
+		if (IsFlying()) { GetCharacterMovement()->Velocity = Dir * (bJet ? 8900.f : 3800.f); }
+		else { LaunchCharacter(Dir * 3800.f, true, true); }
 		SetInvulnerable(0.45f);
 		RamUntil = Now + 0.45f;
 		RamVictims.Reset();
@@ -436,6 +415,10 @@ bool AHero_Flyer::PerformAbility(int32 Slot)
 	{
 		// Energy shield: 75% less damage for 4 seconds.
 		ShieldUntil = Now + 4.f;
+		if (auto* Field=AHeroFX::Pattern(World,GetActorLocation(),480.f,FLinearColor(.06f,.55f,1.f),4.f,EPowerShape::Barrier))
+		{
+			Field->AttachToComponent(RootComponent,FAttachmentTransformRules::KeepWorldTransform);
+		}
 		AHeroFX::SpawnShockwave(World, GetActorLocation(), 620.f, ReactorColor, 0.4f);
 		AHeroFX::SpawnShockwave(World, GetFeet(), 520.f, ReactorColor, 0.55f);
 		return true;
@@ -505,7 +488,7 @@ void AHero_Flyer::Stomp(float Power)
 
 void AHero_Flyer::HandleDive(bool bPressed)
 {
-	if (!bPressed || bAssembling || IsDead() || IsStunned())
+	if (!bPressed || Converting() || bJet || IsDead() || IsStunned())
 	{
 		return;
 	}
@@ -535,7 +518,7 @@ void AHero_Flyer::HandleDive(bool bPressed)
 void AHero_Flyer::HandleZip()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (bAssembling || IsDead() || IsStunned() || Now - LastCannonTime < 0.9f || !ConsumeEnergy(8.f))
+	if (Converting() || bJet || IsDead() || IsStunned() || Now - LastCannonTime < 0.9f || !ConsumeEnergy(8.f))
 	{
 		return;
 	}
@@ -612,7 +595,16 @@ void AHero_Flyer::TickEffects(float DeltaSeconds)
 	}
 
 	// Thruster trails while flying, and sonic rings on boost.
-	if (IsFlying() && Now >= NextTrailTime)
+	if (bJet && Now>=NextTrailTime && Velocity.SizeSquared()>FMath::Square(420.f))
+	{
+		NextTrailTime=Now+.072f;
+		for (const FName Joint : {FName("mech_pack_l"), FName("mech_pack_r")})
+		{
+			const FVector Tail=GetMesh()->GetSocketLocation(Joint)-GetActorForwardVector()*85.f;
+			AHeroFX::Pattern(World,Tail,bSprinting ? 53.f : 32.f,ThrusterColor,.15f,EPowerShape::Exhaust,-GetActorForwardVector());
+		}
+	}
+	if (IsFlying() && !bJet && Now >= NextTrailTime)
 	{
 		NextTrailTime = Now + 0.04f;
 		const float Speed = Velocity.Size();
@@ -620,7 +612,7 @@ void AHero_Flyer::TickEffects(float DeltaSeconds)
 		for (int32 i = 2; i < ThrusterBones.Num(); ++i)
 		{
 			const FVector Nozzle = GetMesh()->GetSocketLocation(ThrusterBones[i]);
-			AHeroFX::SpawnBeam(World, Nozzle, Nozzle + Back * (220.f + Speed * 0.09f), ThrusterColor, bSprinting ? 40.f : 26.f, 0.2f);
+			AHeroFX::Pattern(World,Nozzle,bSprinting ? 40.f : 26.f,ThrusterColor,.14f,EPowerShape::Exhaust,Back);
 		}
 		if (bSprinting && Now >= NextSonicTime && Speed > 3000.f)
 		{
@@ -660,186 +652,6 @@ void AHero_Flyer::TickEffects(float DeltaSeconds)
 	}
 }
 
-namespace
-{
-	/**
-	 * Placeholder armor until the modelled mech arrives: one block per bone. Limb blocks sit halfway to the
-	 * next joint (Toward); the rest sit on their bone. Sizes are in hero-scale metres (the body scales them up).
-	 */
-	struct FArmorSpec
-	{
-		const TCHAR* Bone;
-		const TCHAR* Toward;
-		FVector Size;
-		int32 Paint; // 0 hull, 1 accent, 2 dark joints
-	};
-	const FArmorSpec ArmorSpecs[] = {
-		{ TEXT("foot_l"), TEXT("ball_l"), FVector(0.30f, 0.16f, 0.17f), 2 },
-		{ TEXT("foot_r"), TEXT("ball_r"), FVector(0.30f, 0.16f, 0.17f), 2 },
-		{ TEXT("calf_l"), TEXT("foot_l"), FVector(0.46f, 0.23f, 0.23f), 0 },
-		{ TEXT("calf_r"), TEXT("foot_r"), FVector(0.46f, 0.23f, 0.23f), 0 },
-		{ TEXT("thigh_l"), TEXT("calf_l"), FVector(0.42f, 0.26f, 0.26f), 1 },
-		{ TEXT("thigh_r"), TEXT("calf_r"), FVector(0.42f, 0.26f, 0.26f), 1 },
-		{ TEXT("pelvis"), nullptr, FVector(0.22f, 0.30f, 0.44f), 2 },
-		{ TEXT("spine_03"), nullptr, FVector(0.26f, 0.32f, 0.46f), 0 },
-		{ TEXT("spine_05"), nullptr, FVector(0.34f, 0.44f, 0.66f), 1 },
-		{ TEXT("clavicle_l"), TEXT("upperarm_l"), FVector(0.30f, 0.34f, 0.34f), 0 },
-		{ TEXT("clavicle_r"), TEXT("upperarm_r"), FVector(0.30f, 0.34f, 0.34f), 0 },
-		{ TEXT("upperarm_l"), TEXT("lowerarm_l"), FVector(0.30f, 0.20f, 0.20f), 2 },
-		{ TEXT("upperarm_r"), TEXT("lowerarm_r"), FVector(0.30f, 0.20f, 0.20f), 2 },
-		{ TEXT("lowerarm_l"), TEXT("hand_l"), FVector(0.32f, 0.24f, 0.24f), 1 },
-		{ TEXT("lowerarm_r"), TEXT("hand_r"), FVector(0.32f, 0.24f, 0.24f), 1 },
-		{ TEXT("hand_l"), TEXT("middle_01_l"), FVector(0.18f, 0.17f, 0.12f), 2 },
-		{ TEXT("hand_r"), TEXT("middle_01_r"), FVector(0.18f, 0.17f, 0.12f), 2 },
-		{ TEXT("head"), nullptr, FVector(0.26f, 0.27f, 0.25f), 0 },
-	};
-}
-
-void AHero_Flyer::PlayTransformIn(int32 FromForm)
-{
-	if (bModelledMech)
-	{
-		// The finished mech needs no blocks: it grows out of the hero under beams of light from above.
-		FRandomStream Rng(GetUniqueID());
-		const FVector Here = GetActorLocation();
-		for (int32 i = 0; i < 8; ++i)
-		{
-			const FVector From = Here + FVector(Rng.FRandRange(-2500.f, 2500.f), Rng.FRandRange(-2500.f, 2500.f), 6000.f);
-			AHeroFX::SpawnBeam(GetWorld(), From, Here + Rng.GetUnitVector() * 250.f, FLinearColor(0.35f, 0.85f, 1.f), 26.f, 0.35f + 0.06f * i);
-		}
-		StartScalePulse(1.f / MechScale, 0.9f);
-		SetThrustersVisible(false);
-		bAssembling = true;
-		AssembleTime = 0.f;
-		SetInvulnerable(1.6f);
-		ApplyView();
-		return;
-	}
-
-	// Until the hull closes, the body still wears the base suit.
-	const AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetController());
-	const AHeroCharacter* Base = PC ? PC->GetBaseHeroDefaults() : nullptr;
-	for (int32 Slot = 0; Base && Slot < GetMesh()->GetNumMaterials(); ++Slot)
-	{
-		if (UMaterialInterface* Suit = Base->GetMesh()->GetMaterial(Slot))
-		{
-			GetMesh()->SetMaterial(Slot, Suit);
-		}
-	}
-
-	UMaterialInterface* Paints[] = {
-		HeroVisuals::MakeSolid(this, FLinearColor(0.55f, 0.57f, 0.6f), 0.85f, 0.35f),
-		HeroVisuals::MakeSolid(this, FLinearColor(0.85f, 0.32f, 0.04f), 0.7f, 0.35f),
-		HeroVisuals::MakeSolid(this, FLinearColor(0.03f, 0.035f, 0.045f), 0.9f, 0.4f) };
-	FRandomStream Rng(GetUniqueID());
-	const FTransform MeshToWorld = GetMesh()->GetComponentTransform();
-	for (int32 i = 0; i < UE_ARRAY_COUNT(ArmorSpecs); ++i)
-	{
-		const FArmorSpec& Spec = ArmorSpecs[i];
-		const FName Bone(Spec.Bone);
-		if (GetMesh()->GetBoneIndex(Bone) == INDEX_NONE)
-		{
-			continue;
-		}
-		FArmorPlate Plate;
-		// A modelled piece for this bone replaces the block: authored around the bone at hero scale.
-		const FString CustomPath = FString::Printf(TEXT("/Game/Characters/Mech/SM_Mech_%s.SM_Mech_%s"), Spec.Bone, Spec.Bone);
-		UStaticMesh* Custom = LoadObject<UStaticMesh>(nullptr, *CustomPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-		Plate.Rest = FVector::ZeroVector;
-		if (Custom)
-		{
-			Plate.Part = HeroVisuals::AddPart(this, GetMesh(), Bone, Custom, FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, nullptr);
-		}
-		else
-		{
-			const FTransform BoneWorld = GetMesh()->GetSocketTransform(Bone);
-			if (Spec.Toward && GetMesh()->GetBoneIndex(FName(Spec.Toward)) != INDEX_NONE)
-			{
-				const FVector Mid = (BoneWorld.GetLocation() + GetMesh()->GetSocketLocation(FName(Spec.Toward))) * 0.5f;
-				Plate.Rest = BoneWorld.InverseTransformPosition(Mid);
-			}
-			Plate.Part = HeroVisuals::AddPart(this, GetMesh(), Bone, HeroVisuals::ChamferCube(), Plate.Rest, FRotator::ZeroRotator, Spec.Size, Paints[Spec.Paint]);
-		}
-		if (Bone == TEXT("head"))
-		{
-			HeadPiece = Plate.Part;
-		}
-		// Pieces drop in from all around and above, feet first.
-		Plate.StartOffset = (Rng.GetUnitVector() + FVector(0.f, 0.f, 0.8f)).GetSafeNormal() * Rng.FRandRange(900.f, 1500.f);
-		Plate.StartRotation = FRotator(Rng.FRandRange(-180.f, 180.f), Rng.FRandRange(-180.f, 180.f), Rng.FRandRange(-180.f, 180.f));
-		Plate.Delay = i * PlateStagger;
-		Plate.bLanded = false;
-		Plates.Add(Plate);
-	}
-
-	// The frame grows out of the hero while the hull pieces fly in.
-	StartScalePulse(1.f / MechScale, 0.9f);
-	SetThrustersVisible(false);
-	bAssembling = true;
-	AssembleTime = 0.f;
-	UE_LOG(LogTemp, Log, TEXT("HeroVerse: mech assembling %d pieces"), Plates.Num());
-	TickAssembly(0.f);
-	SetInvulnerable(1.6f);
-	ApplyView();
-}
-
-void AHero_Flyer::TickAssembly(float DeltaSeconds)
-{
-	AssembleTime += DeltaSeconds;
-	bool bAllLanded = true;
-	for (FArmorPlate& Plate : Plates)
-	{
-		if (Plate.bLanded)
-		{
-			continue;
-		}
-		const float T = FMath::Clamp((AssembleTime - Plate.Delay) / PlateTravelTime, 0.f, 1.f);
-		const float Ease = T * T * T; // hang back, then snap on
-		const FTransform Bone = GetMesh()->GetSocketTransform(Plate.Part->GetAttachSocketName());
-		// The piece stays attached to its bone throughout; the flight path is worked out in world space
-		// and expressed relative to the bone, so it ends exactly on its resting place.
-		const FVector World = Bone.TransformPosition(Plate.Rest) + Plate.StartOffset * (1.f - Ease);
-		const FQuat Spin = FQuat::Slerp(Plate.StartRotation.Quaternion(), FQuat::Identity, Ease);
-		Plate.Part->SetRelativeLocationAndRotation(Bone.InverseTransformPosition(World), Spin);
-		if (T >= 1.f)
-		{
-			Plate.bLanded = true;
-			AddCameraShake(2.f);
-			Plate.Part->SetRelativeLocationAndRotation(Plate.Rest, FRotator::ZeroRotator);
-		}
-		bAllLanded &= Plate.bLanded;
-	}
-	if (bAllLanded && (!bModelledMech || AssembleTime >= 0.9f))
-	{
-		FinishAssembly();
-	}
-}
-
-void AHero_Flyer::FinishAssembly()
-{
-	bAssembling = false;
-	for (const FArmorPlate& Plate : Plates)
-	{
-		UE_LOG(LogTemp, Verbose, TEXT("HeroVerse: piece on %s at %s"), *Plate.Part->GetAttachSocketName().ToString(), *Plate.Part->GetComponentLocation().ToString());
-	}
-	UE_LOG(LogTemp, Log, TEXT("HeroVerse: mech assembled after %.2fs"), AssembleTime);
-	Plates.Reset();
-	// Hull sealed: what shows between the plates is the dark frame, and the thrusters light.
-	if (!bModelledMech)
-	{
-		UMaterialInterface* Frame = HeroVisuals::MakeSolid(this, FLinearColor(0.025f, 0.03f, 0.04f), 0.9f, 0.45f);
-		for (int32 Slot = 0; Slot < GetMesh()->GetNumMaterials(); ++Slot)
-		{
-			GetMesh()->SetMaterial(Slot, Frame);
-		}
-	}
-	SetThrustersVisible(IsFlying());
-	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	HitArea(Feet, 900.f, 15.f, 1200.f, 500.f, 1.f);
-	AHeroFX::SpawnShockwave(GetWorld(), Feet, 1100.f, HeroColor, 0.5f);
-	AddCameraShake(16.f);
-}
-
 void AHero_Flyer::Landed(const FHitResult& Hit)
 {
 	const float Speed = FMath::Abs(GetVelocity().Z);
@@ -866,47 +678,132 @@ void AHero_Flyer::HandleViewToggle()
 
 void AHero_Flyer::ApplyView()
 {
-	UCharacterMovementComponent* Move = GetCharacterMovement();
+	bUseControllerRotationYaw = bCockpit;
+	GetCharacterMovement()->bOrientRotationToMovement = !bCockpit && !IsFlying();
+	if (AHeroCharacter* Person = Driver.Get())
+	{
+		if (bCockpit) { Person->GetMesh()->HideBoneByName(TEXT("head"), PBO_None); }
+		else { Person->GetMesh()->UnHideBoneByName(TEXT("head")); }
+	}
+}
+
+void AHero_Flyer::SetPilot(AHeroCharacter* InPilot)
+{
+	bCockpit = false;
+	ApplyView();
+	Driver = InPilot;
+}
+
+FTransform AHero_Flyer::SeatTransform() const
+{
+	FTransform Seat = GetMesh()->GetSocketTransform(TEXT("mech_seat"));
+	// Blender's Y-aligned seat node shares the mesh's bind basis.
+	Seat.SetRotation(Seat.GetRotation() * FRotator(0.f,90.f,0.f).Quaternion());
+	Seat.SetScale3D(FVector::OneVector);
+	return Seat;
+}
+
+void AHero_Flyer::AnimatePilot(AHeroCharacter* Who, bool bSeat)
+{
+	Who->PlayPose(bSeat ? SeatedClip : LeapClip, bSeat);
+}
+
+void AHero_Flyer::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
 	if (bCockpit)
 	{
-		// Eyes of the machine: the camera sits in the head and the body turns with the view.
-		CameraBoom->TargetArmLength = 0.f;
-		CameraBoom->SetRelativeLocation(FVector(34.f, 0.f, 72.f));
-		CameraBoom->SocketOffset = FVector::ZeroVector;
-		CameraBoom->bDoCollisionTest = false;
-		bUseControllerRotationYaw = true;
-		Move->bOrientRotationToMovement = false;
-		GetMesh()->HideBoneByName(HeadBone, PBO_None);
+		const FTransform Seat = SeatTransform();
+		OutResult.Location = Seat.TransformPosition(FVector(5.f,0.f,bJet ? 76.f : 52.f));
+		const float Pitch = FRotator::NormalizeAxis(GetControlRotation().Pitch);
+		OutResult.Rotation = FRotator(FMath::Clamp(Pitch,-33.f,24.f), Seat.Rotator().Yaw, 0.f);
+		OutResult.FOV = 108.f;
 	}
-	else
-	{
-		CameraBoom->TargetArmLength = ChaseArmLength;
-		CameraBoom->SetRelativeLocation(FVector::ZeroVector);
-		CameraBoom->SocketOffset = FVector(0.f, 160.f, 320.f);
-		CameraBoom->bDoCollisionTest = true;
-		bUseControllerRotationYaw = false;
-		Move->bOrientRotationToMovement = !IsFlying();
-		GetMesh()->UnHideBoneByName(HeadBone);
-	}
-	BaseArmLength = CameraBoom->TargetArmLength;
-	BaseSocketOffset = CameraBoom->SocketOffset;
-	if (HeadPiece)
-	{
-		HeadPiece->SetOwnerNoSee(bCockpit);
-	}
+}
+
+void AHero_Flyer::SetParked(bool bOnPad, bool bJets)
+{
+	bParked = bOnPad;
+	HandleSprint(false);
+	bAscending = bDescending = bSlamming = false;
+	auto* Move = GetCharacterMovement();
+	Move->StopMovementImmediately();
+	Move->SetMovementMode(bOnPad ? MOVE_None : MOVE_Walking);
+	Move->bOrientRotationToMovement = !bOnPad;
+	SetThrustersVisible(bJets);
+	ResetMeshTransform();
+	if (!bOnPad || bJets) { ResumeLocomotion(); }
+	if (bJets) { PlayPose(FlightAnim,true); }
+}
+
+void AHero_Flyer::TouchDown()
+{
+	SetParked(true);
+	AHeroFX::Sound(GetWorld(),GetFeet(),EHeroCue::Drop);
+	AHeroFX::Sparks(GetWorld(),GetFeet(),ESpark::Burst,.97f);
+}
+
+void AHero_Flyer::Hatch(bool bOpen)
+{
+	PlayPose(bOpen ? OpenClip : ShutClip, false);
+	AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Hatch,bOpen ? 1.05f : .94f);
+}
+
+void AHero_Flyer::Convert()
+{
+	if (bParked || Converting() || IsDead() || !FoldClip || !UnfoldClip || !CruiseClip) { return; }
+	bVerticalLaunch = !IsFlying() && GetCharacterMovement()->IsMovingOnGround();
+	if (!IsFlying()) { StartFlying(); }
+	GetCharacterMovement()->StopMovementImmediately();
+	AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Fold,bJet ? .94f : 1.f);
+	bAscending = bDescending = false;
+	LeanQuat = FQuat::Identity;
+	ResetMeshTransform();
+	SetThrustersVisible(false);
+	PlayPose(bJet ? UnfoldClip : FoldClip, false);
+	FoldTime = (bJet ? UnfoldClip : FoldClip)->GetPlayLength();
+	LastFoldFX = 0.f;
+	AddCameraShake(3.f);
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: folding %s"), bJet ? TEXT("to robot") : TEXT("to VTOL"));
 }
 
 void AHero_Flyer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bAssembling)
+	if (bParked) { return; }
+	if (Converting())
 	{
-		TickAssembly(DeltaSeconds);
+		FoldTime = FMath::Max(0.f, FoldTime - DeltaSeconds);
+		if (bVerticalLaunch) { GetCharacterMovement()->Velocity.Z = 610.f*FMath::Sin(FoldTime*PI/1.6f); }
+		LastFoldFX -= DeltaSeconds;
+		if (LastFoldFX <= 0.f)
+		{
+			LastFoldFX = .34f;
+			for (const FName Joint : {FName("mech_pack_l"),FName("mech_pack_r")})
+			{
+				const FVector Vent=GetMesh()->GetSocketLocation(Joint);
+				AHeroFX::Sparks(GetWorld(),Vent,ESpark::Vent,.55f,(Vent-GetActorLocation()).GetSafeNormal());
+				AHeroFX::Pattern(GetWorld(),Vent,140.f,FLinearColor(1,.37f,.045f),.32f,EPowerShape::Flare);
+			}
+			AddCameraShake(1.4f);
+		}
+		if (!Converting())
+		{
+			bJet = !bJet;
+			if (bJet) { PlayPose(CruiseClip,true); }
+			else if (FlightAnim) { PlayPose(FlightAnim,true); }
+			else { ResumeLocomotion(); }
+			AHeroFX::Pattern(GetWorld(),GetActorLocation(),420.f,ReactorColor,.42f,EPowerShape::Wake,GetActorForwardVector());
+			SetThrustersVisible(!bJet);
+			ApplySpeed();
+			AddCameraShake(5.f);
+			UE_LOG(LogTemp, Log, TEXT("HeroVerse: mode %s. Wing %s"), bJet ? TEXT("VTOL") : TEXT("Walker"),
+				*GetMesh()->GetSocketLocation(TEXT("mech_tip_l")).ToString());
+		}
+		return;
 	}
-
 	TickEffects(DeltaSeconds);
 
-	ShieldBubble->SetVisibility(GetWorld()->GetTimeSeconds() < ShieldUntil);
 	if (!IsFlying())
 	{
 		return;
@@ -927,7 +824,7 @@ void AHero_Flyer::Tick(float DeltaSeconds)
 	}
 
 	// Descending onto the ground lands instead of skidding along it.
-	if (bDescending)
+	if (bDescending && !bJet)
 	{
 		FHitResult Hit;
 		const FVector Start = GetActorLocation();
@@ -948,15 +845,17 @@ void AHero_Flyer::UpdateFlightPose(float DeltaSeconds)
 	const FVector Velocity = GetCharacterMovement()->Velocity;
 
 	// Face the direction of travel when moving, otherwise where the camera looks.
-	const float TargetYaw = Velocity.Size2D() > 300.f ? Velocity.Rotation().Yaw : GetControlRotation().Yaw;
+	const float TargetYaw = !bJet && !bCockpit && Velocity.Size2D() > 300.f ? Velocity.Rotation().Yaw : GetControlRotation().Yaw;
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, TargetYaw, 0.f), DeltaSeconds, 5.f));
 
 	// Lean the body (not the capsule) into the horizontal velocity, measured in the actor's frame.
 	const FVector Local = GetActorQuat().UnrotateVector(Velocity) / FlySpeed;
 	const FVector Horizontal(FMath::Clamp(Local.X, -1.f, 1.f), FMath::Clamp(Local.Y, -1.f, 1.f), 0.f);
-	const float LeanTan = FMath::Tan(FMath::DegreesToRadians(MaxLeanAngle));
+	const float LeanTan = FMath::Tan(FMath::DegreesToRadians((bCockpit ? 8.f : MaxLeanAngle)));
 	const FVector BodyUp = (FVector::UpVector + Horizontal * LeanTan).GetSafeNormal();
-	const FQuat TargetLean = FRotationMatrix::MakeFromZX(BodyUp, FVector::ForwardVector).ToQuat();
+	const FQuat TargetLean = bJet
+		? FRotator(FMath::Clamp(Velocity.Z * .004,-26.,26.),0.,FMath::Clamp(Local.Y*22.,-35.,35.)).Quaternion()
+		: FRotationMatrix::MakeFromZX(BodyUp, FVector::ForwardVector).ToQuat();
 	LeanQuat = FQuat::Slerp(LeanQuat, TargetLean, FMath::Clamp(DeltaSeconds * 5.f, 0.f, 1.f));
 
 	// Pivot around the capsule center, plus a gentle hover bob when nearly still.
@@ -970,16 +869,14 @@ void AHero_Flyer::UpdateFlightPose(float DeltaSeconds)
 	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, BaseFieldOfView + 20.f * SpeedAlpha, DeltaSeconds, 4.f));
 	if (!bCockpit)
 	{
-		CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, BaseArmLength + 600.f * SpeedAlpha, DeltaSeconds, 3.f);
+		CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, BaseArmLength + (bJet ? 180.f : 400.f) * SpeedAlpha, DeltaSeconds, 3.f);
 	}
 }
 
 FString AHero_Flyer::GetStatusText() const
 {
-	if (bAssembling)
-	{
-		return TEXT("Assembling");
-	}
+	if (Converting()) { return TEXT("Transforming"); }
+	if (bJet) { return TEXT("VTOL cruise"); }
 	if (IsFlying())
 	{
 		return bSprinting ? TEXT("Flying - Boost") : TEXT("Flying");

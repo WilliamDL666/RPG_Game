@@ -11,6 +11,8 @@ enum class ECombatTeam : uint8
 	Enemies,
 };
 
+enum class EStrikeReaction : uint8 { Automatic, Light, Head, Body };
+
 /** One hit: how much it hurts and how it shoves. */
 USTRUCT(BlueprintType)
 struct FCombatHit
@@ -31,6 +33,8 @@ struct FCombatHit
 	/** Freeze both sides for a beat on impact. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	float HitStop = 0.05f;
+
+	EStrikeReaction Reaction = EStrikeReaction::Automatic;
 };
 
 /**
@@ -80,5 +84,6 @@ protected:
 	float LastDamageTime = -100.f;
 
 private:
+	FTimerHandle HitStopTimer;
 	void ApplyHitStop(float Seconds, ACombatCharacter* Other);
 };

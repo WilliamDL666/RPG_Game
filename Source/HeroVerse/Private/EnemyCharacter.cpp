@@ -322,6 +322,8 @@ float AEnemyCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 	const float Dealt = Super::ReceiveHit(Hit, Source);
 	if (Dealt > 0.f && !IsDead())
 	{
+		// A later hit supersedes both the attack clip and any pending get-up.
+		GetWorldTimerManager().ClearTimer(RiseTimer);
 		// Big hits knock soldiers and gunners off their feet; heavies only stagger.
 		const bool bKnockdown = Kind != EEnemyKind::Heavy && (Hit.Knockback.Z > 300.f || Dealt >= 25.f) && KnockdownAnim;
 		if (bKnockdown)
@@ -329,8 +331,7 @@ float AEnemyCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 			StunUntil = FMath::Max(StunUntil, GetWorld()->GetTimeSeconds() + 1.6f);
 			PlayClip(KnockdownAnim, 1.3f, 0.f);
 			TWeakObjectPtr<AEnemyCharacter> Self(this);
-			FTimerHandle Rise;
-			GetWorldTimerManager().SetTimer(Rise, [Self]()
+			GetWorldTimerManager().SetTimer(RiseTimer, [Self]()
 			{
 				if (Self.IsValid() && !Self->IsDead())
 				{
@@ -340,7 +341,15 @@ float AEnemyCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 		}
 		else if (HitAnims.Num() > 0)
 		{
-			UAnimSequence* Clip = HitAnims[FMath::RandRange(0, HitAnims.Num() - 1)];
+			int32 Index=0;
+			switch(Hit.Reaction)
+			{
+			case EStrikeReaction::Light: Index=0; break;
+			case EStrikeReaction::Head: Index=1; break;
+			case EStrikeReaction::Body: Index=2; break;
+			default: Index=FMath::RandRange(0,HitAnims.Num()-1); break;
+			}
+			UAnimSequence* Clip=HitAnims.IsValidIndex(Index)?HitAnims[Index].Get():HitAnims[0].Get();
 			PlayClip(Clip, 1.6f, Clip ? Clip->GetPlayLength() / 1.6f * 0.8f : 0.2f);
 		}
 	}
@@ -375,16 +384,7 @@ void AEnemyCharacter::PlayOneShot(UAnimSequence* Anim)
 	{
 		return;
 	}
-	GetMesh()->PlayAnimation(Anim, false);
-	TWeakObjectPtr<AEnemyCharacter> Self(this);
-	FTimerHandle Handle;
-	GetWorldTimerManager().SetTimer(Handle, [Self]()
-	{
-		if (Self.IsValid() && !Self->IsDead())
-		{
-			Self->GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-		}
-	}, FMath::Max(0.2f, Anim->GetPlayLength() * 0.8f), false);
+	PlayClip(Anim,1.f,FMath::Max(0.2f,Anim->GetPlayLength()*.8f));
 }
 
 void AEnemyCharacter::OnDied(AActor* Killer)

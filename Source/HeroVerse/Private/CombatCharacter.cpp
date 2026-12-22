@@ -75,24 +75,19 @@ float ACombatCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 
 void ACombatCharacter::ApplyHitStop(float Seconds, ACombatCharacter* Other)
 {
-	// Freeze both sides for a moment; the timer runs on real-ish time because global dilation is untouched.
-	// (Someone frozen by the time stop stays frozen.)
-	CustomTimeDilation = FMath::Min(CustomTimeDilation, 0.05f);
-	if (Other)
+	// New hits can extend a freeze, but an older timer must never clear it early.
+	for (ACombatCharacter* Who : {this,Other})
 	{
-		Other->CustomTimeDilation = FMath::Min(Other->CustomTimeDilation, 0.05f);
-	}
-	TWeakObjectPtr<ACombatCharacter> Self(this), Them(Other);
-	FTimerHandle Handle;
-	GetWorldTimerManager().SetTimer(Handle, [Self, Them]()
-	{
-		for (const TWeakObjectPtr<ACombatCharacter>& Who : { Self, Them })
+		if (!Who) {continue;}
+		auto& Timers=Who->GetWorldTimerManager();
+		if (Timers.GetTimerRemaining(Who->HitStopTimer)>=Seconds) {continue;}
+		Who->CustomTimeDilation=FMath::Min(Who->CustomTimeDilation,.05f);
+		TWeakObjectPtr<ACombatCharacter> Pawn(Who);
+		Timers.SetTimer(Who->HitStopTimer,[Pawn]()
 		{
-			if (Who.IsValid())
-			{
-				const UTimeStop* TimeStop = Who->GetWorld()->GetSubsystem<UTimeStop>();
-				Who->CustomTimeDilation = TimeStop ? TimeStop->GetBaseDilation(Who.Get()) : 1.f;
-			}
-		}
-	}, Seconds, false);
+			if (!Pawn.IsValid()) {return;}
+			const UTimeStop* Stop=Pawn->GetWorld()->GetSubsystem<UTimeStop>();
+			Pawn->CustomTimeDilation=Stop ? Stop->GetBaseDilation(Pawn.Get()) : 1.f;
+		},Seconds,false);
+	}
 }

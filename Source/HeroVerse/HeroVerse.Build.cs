@@ -13,7 +13,9 @@ public class HeroVerse : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
-			"RenderCore"
+			"RenderCore",
+			"Niagara",
+			"ProceduralMeshComponent"
 		});
 	}
 }

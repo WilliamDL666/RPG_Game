@@ -6,12 +6,14 @@
 #include "HeroPlayerController.generated.h"
 
 class UInputAction;
+class AHero_Flyer;
+class AHero_Prime;
+class ACameraActor;
 class UInputMappingContext;
 struct FInputActionValue;
 
 /**
- * Owns all input, the hero's forms and the power loadout. There is one hero; Titan Form and Mech Armor
- * swap the pawn for another class in place (velocity, camera and health carry over) and V swaps back.
+ * Owns the hero, power loadout and boarding sequence. The pilot survives while driving.
  * Tab opens the power menu, where four powers from the hero's pool are bound to Q/E/R/T.
  */
 UCLASS()
@@ -39,6 +41,16 @@ public:
 	bool RequestTransform(int32 Form);
 	/** V: back to the base form. */
 	void RevertForm();
+	bool SummonMech();
+	FString MechPrompt() const;
+	bool InTransfer() const;
+	UFUNCTION(Exec) void HvBoard();
+	UFUNCTION(Exec) void HvApproach();
+	UFUNCTION(Exec) void HvAngle(float Yaw, float Distance, float Height, float AimDistance);
+	UFUNCTION(Exec) void HvFold();
+	UFUNCTION(Exec) void HvWalk(float Seconds);
+	UFUNCTION(Exec) void HvMechDown();
+	UFUNCTION(Exec) void HvInspect(float Angle, float Distance, float Height);
 
 	/** Called by the hero when health hits zero: back to the start in base form. */
 	void OnHeroDowned(AHeroCharacter* Hero);
@@ -72,6 +84,8 @@ public:
 	/** Debug: fire the power on key slot 0-3, as if the key was pressed. */
 	UFUNCTION(Exec)
 	void HvPower(int32 Slot);
+	UFUNCTION(Exec)
+	void HvShot(const FString& ShotName);
 	UFUNCTION(Exec)
 	void HvMenu() { TogglePowerMenu(); }
 	UFUNCTION(Exec)
@@ -132,6 +146,27 @@ private:
 	void Respawn();
 	void LoadLoadout();
 	void RunDebugScript();
+	enum class EBoardPhase : uint8 { Absent, Incoming, Parked, Boarding, Driving, Leaving, Departing };
+	EBoardPhase Phase = EBoardPhase::Absent;
+	float PhaseTime = 0.f;
+	FVector LandingPoint = FVector::ZeroVector;
+	FVector FootPoint = FVector::ZeroVector;
+	TWeakObjectPtr<AHero_Flyer> Machine;
+	TWeakObjectPtr<AHero_Prime> Pilot;
+	TWeakObjectPtr<ACameraActor> DetailView;
+	bool bWalkingToMech = false;
+	float WalkTest = 0.f;
+	bool bHatchClosing = false;
+	bool bActorInSeat = false;
+	bool CanBoard() const;
+	void TickMech(float DeltaTime);
+	void EndRide(bool bEjected);
+	void MovePilot(float Time, bool bIn);
+	void UseDetailView(FVector Eye, FVector Aim);
+	void EndDetailView();
+	bool FindStandingSpot(AHeroCharacter* Body, const FVector& Seed, const FVector& Facing, float Range, FVector& Out, bool bSky) const;
+	UPROPERTY() TObjectPtr<UInputAction> BoardAction;
+	UPROPERTY() TObjectPtr<UInputAction> ConvertAction;
 	void OnAbility1() { ActivateAbility(0); }
 	void OnAbility2() { ActivateAbility(1); }
 	void OnAbility3() { ActivateAbility(2); }
@@ -164,6 +199,7 @@ private:
 	int32 PendingStartHero = INDEX_NONE;
 
 	int32 PendingForm = INDEX_NONE;
+	float TransferAt = 0.f;
 
 	bool bMenuOpen = false;
 	int32 MenuSelection = INDEX_NONE;
@@ -172,6 +208,8 @@ private:
 
 	/** -HvScript="6=HvMenu|9=HvPower 1": console commands run at the given seconds, for automated checks. */
 	TArray<TPair<float, FString>> DebugScript;
+	bool bTestClock = false;
+	float TestTime = 0.f;
 
 	uint64 PowersUsedMask = 0;
 	float DistanceTravelled = 0.f;
