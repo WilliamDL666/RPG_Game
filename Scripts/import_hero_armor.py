@@ -7,14 +7,20 @@ Slots Armor_* get M_Solid instances (painted metal), Glow_* get M_Glow instances
 """
 import unreal
 
-SOURCE = "E:/RPG/SourceArt/Hero/SKM_HeroArmor.fbx"
-FOLDER = "/Game/Characters/Hero"
-NAME = "SKM_HeroArmor"
+import os
+
+# HV_STYLE=apex imports the APEX robots' shell (SourceArt/Apex/SKM_ApexArmor.fbx -> /Game/Characters/Apex).
+APEX = os.environ.get("HV_STYLE") == "apex"
+SOURCE = "E:/RPG/SourceArt/Apex/SKM_ApexArmor.fbx" if APEX else "E:/RPG/SourceArt/Hero/SKM_HeroArmor.fbx"
+FOLDER = "/Game/Characters/Apex" if APEX else "/Game/Characters/Hero"
+NAME = "SKM_ApexArmor" if APEX else "SKM_HeroArmor"
 # colour, metallic, roughness (Armor_*) or colour, intensity (Glow_*)
 LOOK = {
     "Armor_Navy": ((0.02, 0.045, 0.12), 0.75, 0.3), "Armor_Silver": ((0.6, 0.63, 0.68), 0.95, 0.24),
     "Armor_Black": ((0.012, 0.014, 0.018), 0.6, 0.2), "Armor_Gold": ((0.85, 0.55, 0.16), 1.0, 0.25),
     "Glow_Cyan": ((0.25, 0.85, 1.0), 3.5),
+    "Armor_Gunmetal": ((0.07, 0.075, 0.085), 0.85, 0.32), "Armor_Hazard": ((0.8, 0.28, 0.03), 0.3, 0.45),
+    "Armor_Dark": ((0.015, 0.016, 0.02), 0.7, 0.4), "Glow_Red": ((1.0, 0.08, 0.03), 4.0),
 }
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary

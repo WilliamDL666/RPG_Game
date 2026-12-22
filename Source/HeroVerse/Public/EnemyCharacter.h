@@ -81,6 +81,10 @@ private:
 	float SightRange = 2500.f;
 	float MoveSpeed = 420.f;
 
+	/** The APEX shell (/Game/Characters/Apex/SKM_ApexArmor), following the body's pose. */
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<USkeletalMeshComponent> Shell;
+
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> AttackAnim;
 

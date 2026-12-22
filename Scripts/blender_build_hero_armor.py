@@ -19,7 +19,10 @@ from mathutils import Matrix, Vector
 
 MANNY = "E:/RPG/SourceArt/Toon/SKM_Manny.fbx"
 SUITS = "E:/RPG/SourceArt/Suits"
-OUT = "E:/RPG/SourceArt/Hero"
+# HV_STYLE=apex builds the APEX robots' shell instead (SourceArt/Apex/SKM_ApexArmor.fbx): full coverage, one red eye slit.
+STYLE = os.environ.get("HV_STYLE", "hero")
+OUT = "E:/RPG/SourceArt/Apex" if STYLE == "apex" else "E:/RPG/SourceArt/Hero"
+MESH_NAME = "SKM_ApexArmor" if STYLE == "apex" else "SKM_HeroArmor"
 os.makedirs(OUT, exist_ok=True)
 
 MATERIALS = {
@@ -28,6 +31,10 @@ MATERIALS = {
     "Armor_Black": ((0.012, 0.014, 0.018), 0.6, 0.18, 0.0),
     "Armor_Gold": ((0.85, 0.55, 0.16), 1.0, 0.25, 0.0),
     "Glow_Cyan": ((0.25, 0.85, 1.0), 0.0, 0.3, 12.0),
+    "Armor_Gunmetal": ((0.07, 0.075, 0.085), 0.85, 0.32, 0.0),
+    "Armor_Hazard": ((0.8, 0.28, 0.03), 0.3, 0.45, 0.0),
+    "Armor_Dark": ((0.015, 0.016, 0.02), 0.7, 0.4, 0.0),
+    "Glow_Red": ((1.0, 0.08, 0.03), 0.0, 0.3, 12.0),
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -154,6 +161,37 @@ def region_rules():
     return rules
 
 
+def apex_rules():
+    """The APEX robot shell: plates everywhere, hazard-orange shoulders and knees, a single red eye slit."""
+    rules = []
+
+    def add(name, material, offset, thickness, test, gap=None):
+        rules.append(dict(name=name, material=material, offset=offset, thickness=thickness, test=test, gap=gap))
+
+    def face_z(c):
+        return c.z - head_c.z
+
+    is_eye = lambda c, n, f: "head" in f and n.y < -0.3 and -3.8 < face_z(c) < -1.9 and abs(c.x) < 6.0
+    add("Head", "Armor_Gunmetal", 1.4, 1.0, lambda c, n, f: "head" in f or "neck" in f)
+    add("Eye", "Glow_Red", 2.5, 0.4, is_eye)
+    add("Torso", "Armor_Gunmetal", 1.1, 1.1, lambda c, n, f: f in ("spine_03", "spine_04", "spine_05"), gap=("z", P["spine_04"].z + 5, 0.7))
+    add("Core", "Glow_Red", 2.4, 0.3, lambda c, n, f: f in ("spine_04", "spine_05") and n.y < -0.5 and (Vector((c.x, c.z)) - Vector((0, P["spine_05"].z - 6))).length < 3.2)
+    add("Waist", "Armor_Dark", 0.8, 0.8, lambda c, n, f: f in ("spine_01", "spine_02", "pelvis"), gap=("z", 0.0, 0.6, 4.0))
+    for s in ("_l", "_r"):
+        sh, el, wr = P["upperarm" + s], P["lowerarm" + s], P["hand" + s]
+        hip, knee, ankle = P["thigh" + s], P["calf" + s], P["foot" + s]
+        add("Shoulder" + s, "Armor_Hazard", 2.2, 1.4, lambda c, n, f, s=s, sh=sh: f in ("clavicle" + s, "upperarm" + s) and (c - sh).length < 12.5 and n.z > -0.3)
+        add("UpperArm" + s, "Armor_Dark", 0.9, 0.8, lambda c, n, f, s=s, sh=sh, el=el: f == "upperarm" + s and along(c, sh, el) > 0.3)
+        add("Forearm" + s, "Armor_Gunmetal", 1.1, 1.1, lambda c, n, f, s=s: f == "lowerarm" + s, gap=("along", (el, wr), 0.5, 0.03))
+        add("Hand" + s, "Armor_Dark", 0.6, 0.6, lambda c, n, f, s=s: f == "hand" + s)
+        add("Thigh" + s, "Armor_Gunmetal", 1.1, 1.1, lambda c, n, f, s=s, hip=hip, knee=knee: f == "thigh" + s and along(c, hip, knee) < 0.86,
+            gap=("along", (hip, knee), 0.45, 0.02))
+        add("Knee" + s, "Armor_Hazard", 1.9, 1.2, lambda c, n, f, s=s, knee=knee: f in ("thigh" + s, "calf" + s) and (c - knee).length < 8.5 and n.y < -0.2)
+        add("Shin" + s, "Armor_Gunmetal", 1.1, 1.1, lambda c, n, f, s=s, knee=knee, ankle=ankle: f == "calf" + s and along(c, knee, ankle) > 0.14)
+        add("Foot" + s, "Armor_Dark", 0.9, 1.0, lambda c, n, f, s=s: f in ("foot" + s, "ball" + s))
+    return rules
+
+
 def in_gap(c, gap):
     """Thin bands with the faces removed: the panel lines between plate segments."""
     if not gap:
@@ -168,7 +206,7 @@ def in_gap(c, gap):
 
 
 parts = []
-for rule in region_rules():
+for rule in (apex_rules() if STYLE == "apex" else region_rules()):
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bm.transform(world)
@@ -246,9 +284,16 @@ for ob in parts:
 bpy.context.view_layer.objects.active = parts[0]
 bpy.ops.object.join()
 armor = parts[0]
-armor.name = armor.data.name = "SKM_HeroArmor"
+armor.name = armor.data.name = MESH_NAME
 armor.parent = arm
 armor.matrix_parent_inverse = arm.matrix_world.inverted()
+# Robots come many at a time: thin the shell out (the plates are smooth, so they keep their shape).
+ratio = float(os.environ.get("HV_DECIMATE", "0.35" if STYLE == "apex" else "1.0"))
+if ratio < 1.0:
+    dec = armor.modifiers.new("Decimate", "DECIMATE")
+    dec.ratio = ratio
+    bpy.context.view_layer.objects.active = armor
+    bpy.ops.object.modifier_apply(modifier=dec.name)
 armor.modifiers.new("Armature", "ARMATURE").object = arm
 # Weld the duplicated rim verts so the shading is smooth across each plate edge.
 print("HeroVerse: armour %d faces, slots %s" % (len(armor.data.polygons), [m.name for m in armor.data.materials]))
@@ -258,13 +303,13 @@ bpy.ops.object.select_all(action="DESELECT")
 arm.select_set(True)
 armor.select_set(True)
 bpy.context.view_layer.objects.active = arm
-bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "SKM_HeroArmor.fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
+bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, MESH_NAME + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
                          apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL", add_leaf_bones=False, bake_anim=False,
                          use_mesh_modifiers=False, mesh_smooth_type="FACE")
 print("HeroVerse: exported armour")
 
 # ---------------------------------------------------------------- Preview: the painted suit plus the armour, lit
-for slot, m in enumerate(body.data.materials):
+for slot, m in enumerate(body.data.materials if STYLE != "apex" else []):
     path = os.path.join(SUITS, "T_Suit_Paragon_%d_D.png" % slot)
     nt = m.node_tree
     nt.nodes.clear()

@@ -143,9 +143,12 @@ void AHeroHUD::DrawHeroPanel(const AHeroCharacter* Hero)
 void AHeroHUD::DrawObjectives(const AHeroPlayerController* PC)
 {
 	const float X = 30.f, Y = 190.f;
-	if (bEnemyActivity)
+	// The full list shows for the first seconds of play and while choosing powers; otherwise one compact line,
+	// so the top-left of the screen stays open.
+	const bool bFull = !bEnemyActivity && (GetWorld()->GetTimeSeconds() < 12.f || PC->IsPowerMenuOpen());
+	if (!bFull)
 	{
-		// In a fight: just the current objective, small.
+		// Just the current objective, small.
 		if (UTexture2D* Row = Skin(TEXT("ObjRowActive")))
 		{
 			Sprite(Row, X - 6.f, Y - 9.f, 350.f, 58.f);
@@ -510,7 +513,7 @@ void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 				PowerGlyph(Ability.Glyph,X,CY-6.f,R*.6f,bReady ? White : Dim);
 			}
 			const bool bUltimate = Ability.bUltimate;
-			Text(Ability.Name.ToString().ToUpper(), X, CY + (Ability.Icon ? 17.f : 12.f), 10.5f, bAffordable ? Dim : (bUltimate ? Dim : HealthRed), true);
+			Text(Ability.Name.ToString().ToUpper(), X, CY + (Ability.Icon ? 18.f : 12.f), 12.f, bAffordable ? Dim : (bUltimate ? Dim : HealthRed), true);
 			if (bUltimate)
 			{
 				// The ultimate fills with charge instead of cooling down.
@@ -548,8 +551,13 @@ void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 		Text(Keys[Slot], X, CY + R + 16.f, 17.f, White, true);
 	}
 
-	Text(TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   CTRL Dodge   X Dive   MMB Web zip"),
-		CX, RefHeight - 22.f, 12.f, WithAlpha(Dim, 0.8f), true);
+	// Controls reminder: shown when play starts, then fades away (the power menu lists every power anyway).
+	const float HintAlpha = FMath::Clamp((22.f - GetWorld()->GetTimeSeconds()) / 4.f, 0.f, 1.f);
+	if (HintAlpha > 0.f)
+	{
+		Text(TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   CTRL Dodge   X Dive   MMB Web zip"),
+			CX, RefHeight - 24.f, 13.f, WithAlpha(Dim, 0.85f * HintAlpha), true);
+	}
 }
 
 void AHeroHUD::DrawFormPanel(const AHeroPlayerController* PC, const AHeroCharacter* Hero)

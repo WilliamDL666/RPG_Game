@@ -15,6 +15,7 @@
 AEnemyCharacter::AEnemyCharacter()
 {
 	Team = ECombatTeam::Enemies;
+	Tags.Add(TEXT("Apex"));
 	AIControllerClass = AAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
@@ -49,6 +50,17 @@ AEnemyCharacter::AEnemyCharacter()
 	DeathAnims = { HeroCombat::FindMartialAnim(TEXT("Dead1")), HeroCombat::FindMartialAnim(TEXT("Dead2")),
 		HeroCombat::FindMartialAnim(TEXT("Dead3")), HeroCombat::FindMartialAnim(TEXT("Dead4")) };
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -96.f), FRotator(0.f, -90.f, 0.f));
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> ShellMesh(TEXT("/Game/Characters/Apex/SKM_ApexArmor"));
+	if (ShellMesh.Succeeded())
+	{
+		Shell = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Shell"));
+		Shell->SetupAttachment(GetMesh());
+		Shell->SetSkeletalMeshAsset(ShellMesh.Object);
+		Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		// Skip animating the shell when the robot is off screen; the body still updates.
+		Shell->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	}
 }
 
 AEnemyCharacter* AEnemyCharacter::Spawn(UWorld* World, EEnemyKind Kind, const FVector& Location)
@@ -92,6 +104,25 @@ void AEnemyCharacter::BeginPlay()
 	Home = GetActorLocation();
 	PatrolPoint = Home;
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
+
+	if (Shell)
+	{
+		Shell->SetLeaderPoseComponent(GetMesh());
+		// Eye and chest light by kind: gunners yellow, soldiers and heavies red.
+		const FLinearColor Eye = Kind == EEnemyKind::Gunner ? FLinearColor(1.f, 0.75f, 0.05f) : FLinearColor(1.f, 0.07f, 0.03f);
+		const TArray<FName> Slots = Shell->GetMaterialSlotNames();
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			if (Slots[i].ToString().StartsWith(TEXT("Glow")))
+			{
+				if (UMaterialInstanceDynamic* MID = Shell->CreateDynamicMaterialInstance(i))
+				{
+					MID->SetVectorParameterValue(TEXT("Color"), Eye);
+					MID->SetScalarParameterValue(TEXT("Intensity"), Kind == EEnemyKind::Heavy ? 6.f : 4.f);
+				}
+			}
+		}
+	}
 
 	// APEX livery: dark plating with a glowing chest light per kind.
 	const FLinearColor Plate = Kind == EEnemyKind::Heavy ? FLinearColor(0.04f, 0.04f, 0.05f) : FLinearColor(0.09f, 0.1f, 0.12f);
