@@ -23,6 +23,10 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	/** A friendly robot shell (the APEX shell repainted in light colours with warm eyes): no humans in the city. */
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<USkeletalMeshComponent> Shell;
+
 private:
 	void PickNewTarget();
 	/** A fight nearby: aggro enemies or fresh damage numbers. Returns its location. */

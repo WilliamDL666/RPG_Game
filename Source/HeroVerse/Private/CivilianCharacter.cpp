@@ -14,6 +14,7 @@
 ACivilianCharacter::ACivilianCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	Tags.Add(TEXT("Civilian"));
 	AIControllerClass = AAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
@@ -40,6 +41,17 @@ ACivilianCharacter::ACivilianCharacter()
 	// Pedestrians are background dressing: cheap shadows, skip ticking the pose when off screen.
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	GetMesh()->bCastDynamicShadow = true;
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> ShellMesh(TEXT("/Game/Characters/Apex/SKM_ApexArmor"));
+	if (ShellMesh.Succeeded())
+	{
+		Shell = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Shell"));
+		Shell->SetupAttachment(GetMesh());
+		Shell->SetSkeletalMeshAsset(ShellMesh.Object);
+		Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Shell->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Shell->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	}
 }
 
 void ACivilianCharacter::BeginPlay()
@@ -47,26 +59,46 @@ void ACivilianCharacter::BeginPlay()
 	Super::BeginPlay();
 	Rng.Initialize(GetUniqueID());
 
-	static USkeletalMesh* Quinn = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple"));
-	if (Quinn && Rng.FRand() < 0.5f)
-	{
-		GetMesh()->SetSkeletalMeshAsset(Quinn);
-	}
 	const float Scale = Rng.FRandRange(0.92f, 1.06f);
 	SetActorScale3D(FVector(Scale));
 
-	// 1950s street clothes: muted coats and trousers, a pale skin-ish second slot.
-	static const FLinearColor Coats[] = {
-		FLinearColor(0.12f, 0.08f, 0.05f), FLinearColor(0.05f, 0.07f, 0.12f), FLinearColor(0.15f, 0.14f, 0.12f),
-		FLinearColor(0.25f, 0.06f, 0.05f), FLinearColor(0.06f, 0.1f, 0.06f), FLinearColor(0.3f, 0.25f, 0.18f),
-		FLinearColor(0.03f, 0.03f, 0.03f), FLinearColor(0.35f, 0.3f, 0.32f) };
-	const FLinearColor Coat = Coats[Rng.RandRange(0, UE_ARRAY_COUNT(Coats) - 1)];
-	const FLinearColor Trousers = Coats[Rng.RandRange(0, UE_ARRAY_COUNT(Coats) - 1)] * 0.7f;
+	// City service robots: light enamel bodies in a few liveries, warm amber eyes. Clearly not APEX (black, red eyes).
+	static const FLinearColor Bodies[] = {
+		FLinearColor(0.8f, 0.82f, 0.85f), FLinearColor(0.75f, 0.68f, 0.55f), FLinearColor(0.45f, 0.62f, 0.7f),
+		FLinearColor(0.55f, 0.75f, 0.6f), FLinearColor(0.85f, 0.7f, 0.45f), FLinearColor(0.7f, 0.55f, 0.62f) };
+	const FLinearColor Livery = Bodies[Rng.RandRange(0, UE_ARRAY_COUNT(Bodies) - 1)];
+	if (Shell)
+	{
+		Shell->SetLeaderPoseComponent(GetMesh());
+		const TArray<FName> Slots = Shell->GetMaterialSlotNames();
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			UMaterialInstanceDynamic* MID = Shell->CreateDynamicMaterialInstance(i);
+			if (!MID)
+			{
+				continue;
+			}
+			const FString Slot = Slots[i].ToString();
+			if (Slot.StartsWith(TEXT("Glow")))
+			{
+				MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.62f, 0.2f));
+				MID->SetScalarParameterValue(TEXT("Intensity"), 2.5f);
+			}
+			else
+			{
+				const FLinearColor Paint = Slot.Contains(TEXT("Hazard")) ? FLinearColor(0.9f, 0.9f, 0.92f)
+					: Slot.Contains(TEXT("Dark")) ? Livery * 0.35f : Livery;
+				MID->SetVectorParameterValue(TEXT("Color"), Paint);
+				MID->SetScalarParameterValue(TEXT("Metallic"), 0.25f);
+				MID->SetScalarParameterValue(TEXT("Roughness"), 0.35f);
+			}
+		}
+	}
 	for (int32 Slot = 0; Slot < GetMesh()->GetNumMaterials(); ++Slot)
 	{
 		if (UMaterialInstanceDynamic* MID = GetMesh()->CreateDynamicMaterialInstance(Slot))
 		{
-			MID->SetVectorParameterValue(TEXT("Paint Tint"), Slot == 0 ? Coat : Trousers);
+			MID->SetVectorParameterValue(TEXT("Paint Tint"), Livery * 0.3f);
 			MID->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.f);
 			MID->SetScalarParameterValue(TEXT("EmissivePower"), 0.f);
 		}
