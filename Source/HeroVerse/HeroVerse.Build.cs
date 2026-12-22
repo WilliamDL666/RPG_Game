@@ -15,7 +15,9 @@ public class HeroVerse : ModuleRules
 			"AIModule",
 			"RenderCore",
 			"Niagara",
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			"SlateCore",
+			"Slate"
 		});
 	}
 }

@@ -1,4 +1,4 @@
-﻿#include "HeroGameMode.h"
+#include "HeroGameMode.h"
 
 #include "CityGenerator.h"
 #include "CityInfo.h"
@@ -20,6 +20,7 @@
 #include "Hero_Prime.h"
 #include "HeroHUD.h"
 #include "HeroPlayerController.h"
+#include "SkyTraffic.h"
 
 AHeroGameMode::AHeroGameMode()
 {
@@ -32,6 +33,10 @@ void AHeroGameMode::StartPlay()
 {
 	EnsureWorldSetup();
 	SpawnCrates();
+	if (!TActorIterator<ASkyTraffic>(GetWorld()))
+	{
+		GetWorld()->SpawnActor<ASkyTraffic>();
+	}
 	Super::StartPlay();
 
 	EnemyRng.Initialize(7);

@@ -7,7 +7,8 @@ Without Nanite the city's thousands of meshes overflow virtual shadow map markin
 """
 import unreal
 
-ROOT = "/Game/NYC1950"
+import os
+ROOT = os.environ.get("HV_NANITE_ROOT", "/Game/NYC1950")  # /Game/NewYorkCity for the modern pack
 eal = unreal.EditorAssetLibrary
 registry = unreal.AssetRegistryHelpers.get_asset_registry()
 

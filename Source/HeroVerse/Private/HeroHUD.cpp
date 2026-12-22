@@ -1,5 +1,9 @@
 #include "HeroHUD.h"
 
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "CityInfo.h"
@@ -25,7 +29,7 @@ namespace
 	const FLinearColor PanelColor(0.01f, 0.03f, 0.06f);
 	const FLinearColor White(0.95f, 0.97f, 1.f);
 	const FLinearColor Dim(0.65f, 0.72f, 0.8f);
-	const FLinearColor Gold(1.f, 0.78f, 0.2f);
+	const FLinearColor HudGold(1.f, 0.78f, 0.2f);
 	const FLinearColor HealthRed(0.95f, 0.18f, 0.18f);
 	const FLinearColor Shadow(0.f, 0.f, 0.f, 0.6f);
 
@@ -93,7 +97,7 @@ void AHeroHUD::DrawHUD()
 	{
 		const float CX = Canvas->ClipX / S * .5f;
 		Panel(CX-206.f, RefHeight-254.f, 412.f, 42.f, .74f);
-		Text(Hint, CX, RefHeight-244.f, 20.f, Gold, true);
+		Text(Hint, CX, RefHeight-244.f, 20.f, HudGold, true);
 	}
 	DrawTimeStop();
 	DrawSwitchFlash(PC);
@@ -150,10 +154,10 @@ void AHeroHUD::DrawObjectives(const AHeroPlayerController* PC)
 		{
 			Panel(X, Y, 330.f, 40.f, 0.45f);
 		}
-		Diamond(X + 22.f, Y + 20.f, 7.f, Gold);
+		Diamond(X + 22.f, Y + 20.f, 7.f, HudGold);
 		const FString Current = !PC->HasReachedTallestTower() ? TEXT("Reach the Summit")
 			: PC->GetPowersUsedCount() < 6 ? TEXT("Master Your Powers") : TEXT("Patrol the City");
-		Text(Current, X + 40.f, Y + 10.f, 16.f, Gold);
+		Text(Current, X + 40.f, Y + 10.f, 16.f, HudGold);
 		return;
 	}
 	Panel(X, Y, 430.f, 200.f);
@@ -195,7 +199,7 @@ void AHeroHUD::DrawObjectives(const AHeroPlayerController* PC)
 		FLinearColor TitleColor = Row.bDone ? Dim : White;
 		if (!Row.bDone && !bHighlighted)
 		{
-			TitleColor = Gold;
+			TitleColor = HudGold;
 			bHighlighted = true;
 		}
 		Text(Row.Title, X + 50.f, RowY, 19.f, TitleColor);
@@ -330,7 +334,7 @@ void AHeroHUD::DrawMinimap(const AHeroPlayerController* PC, const AHeroCharacter
 		}
 		else
 		{
-			Diamond(P.X, P.Y, 9.f, Gold);
+			Diamond(P.X, P.Y, 9.f, HudGold);
 		}
 	}
 
@@ -447,7 +451,7 @@ void AHeroHUD::DrawWaypoint(const AHeroPlayerController* PC, const AHeroCharacte
 	}
 	else
 	{
-		Diamond(P.X, P.Y, 18.f, Gold);
+		Diamond(P.X, P.Y, 18.f, HudGold);
 		Text(TEXT("!"), P.X, P.Y - 12.f, 20.f, FLinearColor(0.05f, 0.05f, 0.05f), true);
 	}
 	const int32 Meters = FMath::RoundToInt(FVector::Dist(Hero->GetActorLocation(), Roof) / 100.f);
@@ -511,8 +515,8 @@ void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 			{
 				// The ultimate fills with charge instead of cooling down.
 				const float Charge = Hero->UltimateCharge / 100.f;
-				Arc(X, CY, R + 7.f, -90.f, 360.f * Charge, bAffordable ? Gold : WithAlpha(Gold, 0.6f), bAffordable ? 4.f : 3.f, 40);
-				Text(bAffordable ? TEXT("READY") : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Charge * 100.f)), X, CY - R - 28.f, 14.f, Gold, true);
+				Arc(X, CY, R + 7.f, -90.f, 360.f * Charge, bAffordable ? HudGold : WithAlpha(HudGold, 0.6f), bAffordable ? 4.f : 3.f, 40);
+				Text(bAffordable ? TEXT("READY") : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Charge * 100.f)), X, CY - R - 28.f, 14.f, HudGold, true);
 			}
 
 			// Cooldown sweep around the button, plus the seconds left.
@@ -593,10 +597,10 @@ void AHeroHUD::DrawFormPanel(const AHeroPlayerController* PC, const AHeroCharact
 	if (bTransformed)
 	{
 		Rect(X0 + W - 124.f, KY, 28.f, 24.f, WithAlpha(PanelColor, 0.9f));
-		Line(X0 + W - 124.f, KY + 24.f, X0 + W - 96.f, KY + 24.f, Gold, 1.5f);
+		Line(X0 + W - 124.f, KY + 24.f, X0 + W - 96.f, KY + 24.f, HudGold, 1.5f);
 		const bool bMech = PC->GetCurrentHeroIndex() == AHeroPlayerController::FormMech;
 		Text(bMech ? TEXT("F") : TEXT("V"), X0 + W - 110.f, KY + 2.f, 14.f, White, true);
-		Text(bMech ? TEXT("Exit") : TEXT("Change back"), X0 + W - 90.f, KY + 3.f, 13.f, Gold);
+		Text(bMech ? TEXT("Exit") : TEXT("Change back"), X0 + W - 90.f, KY + 3.f, 13.f, HudGold);
 	}
 }
 
@@ -766,7 +770,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 	auto CategoryColor = [](const FString& Category)
 	{
 		return Category == TEXT("WEB") ? FLinearColor(1.f, 0.4f, 0.4f) : Category == TEXT("TIME") ? FLinearColor(0.72f, 0.55f, 1.f)
-			: Category == TEXT("FORM") ? Gold : Cyan;
+			: Category == TEXT("FORM") ? HudGold : Cyan;
 	};
 
 	Rect(0.f, 0.f, ScreenW, RefHeight, FLinearColor(0.f, 0.01f, 0.03f, 0.8f));
@@ -808,7 +812,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 		{
 			Rect(X, Y, CardW, CardH, WithAlpha(bSelected ? FLinearColor(0.06f, 0.14f, 0.2f) : PanelColor, bHover || bSelected ? 0.95f : 0.8f));
 			Rect(X, Y, 5.f, CardH, Accent);
-			Frame(X, Y, CardW, CardH, bSelected ? Gold : bHover ? White : CyanDim, bSelected ? 3.f : bHover ? 2.f : 1.f);
+			Frame(X, Y, CardW, CardH, bSelected ? HudGold : bHover ? White : CyanDim, bSelected ? 3.f : bHover ? 2.f : 1.f);
 		}
 
 		PowerIcon(Ability, X + 66.f, Y + 66.f, 44.f, OnKey != INDEX_NONE ? Cyan : CyanDim, White);
@@ -819,7 +823,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 		const FString Cost = Ability.bUltimate ? FString(TEXT("ULTIMATE  -  charged by dealing damage"))
 			: Ability.EnergyCost > 0.f ? FString::Printf(TEXT("%.0fs cooldown   %.0f energy"), Ability.Cooldown, Ability.EnergyCost)
 			: Ability.Cooldown<1.f ? FString::Printf(TEXT("%.1fs cooldown"), Ability.Cooldown) : FString::Printf(TEXT("%.0fs cooldown"),Ability.Cooldown);
-		Text(Cost, X + 128.f, Y + CardH - 30.f, 13.f, Ability.bUltimate ? Gold : WithAlpha(Cyan, 0.9f));
+		Text(Cost, X + 128.f, Y + CardH - 30.f, 13.f, Ability.bUltimate ? HudGold : WithAlpha(Cyan, 0.9f));
 
 		if (OnKey != INDEX_NONE)
 		{
@@ -835,7 +839,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 	const float SlotsY = Y0 + Rows * (CardH + Gap) + 54.f;
 	const float SlotsX = (ScreenW - (4 * SlotW + 3 * SlotGap)) * 0.5f;
 	Text(Selected != INDEX_NONE ? HeroLocale::Tr(Source->Abilities[Selected].Name.ToString()).ToUpper() + TEXT("  -  ") + HeroLocale::Tr(TEXT("ON WHICH KEY?")) : FString(TEXT("YOUR KEYS")),
-		SlotsX, SlotsY - 34.f, 18.f, Selected != INDEX_NONE ? Gold : White);
+		SlotsX, SlotsY - 34.f, 18.f, Selected != INDEX_NONE ? HudGold : White);
 	for (int32 Slot = 0; Slot < 4; ++Slot)
 	{
 		const float X = SlotsX + Slot * (SlotW + SlotGap);
@@ -852,7 +856,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 		else
 		{
 			Rect(X, SlotsY, SlotW, SlotH, WithAlpha(PanelColor, 0.9f));
-			Frame(X, SlotsY, SlotW, SlotH, bTarget ? (bHover ? White : Gold) : Cyan, bTarget ? 2.5f : 1.5f);
+			Frame(X, SlotsY, SlotW, SlotH, bTarget ? (bHover ? White : HudGold) : Cyan, bTarget ? 2.5f : 1.5f);
 		}
 
 		Rect(X + 14.f, SlotsY + 14.f, 40.f, 40.f, Cyan);
@@ -874,7 +878,7 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 
 	if (PC->GetCurrentHeroIndex() != AHeroPlayerController::FormBase)
 	{
-		Text(PC->GetCurrentHeroIndex()==AHeroPlayerController::FormMech ? TEXT("The selected powers will be available after leaving the mech (F).") : TEXT("You are transformed: these keys apply again once you change back (V)."), SlotsX, SlotsY + SlotH + 16.f, 15.f, Gold);
+		Text(PC->GetCurrentHeroIndex()==AHeroPlayerController::FormMech ? TEXT("The selected powers will be available after leaving the mech (F).") : TEXT("You are transformed: these keys apply again once you change back (V)."), SlotsX, SlotsY + SlotH + 16.f, 15.f, HudGold);
 	}
 }
 
@@ -1000,7 +1004,7 @@ void AHeroHUD::DrawCombat(const AHeroPlayerController* PC, const AHeroCharacter*
 			{
 				continue;
 			}
-			const FLinearColor Color = Popup.bOnEnemy ? (Popup.Amount >= 25.f ? Gold : White) : HealthRed;
+			const FLinearColor Color = Popup.bOnEnemy ? (Popup.Amount >= 25.f ? HudGold : White) : HealthRed;
 			Text(FString::FromInt(FMath::RoundToInt(Popup.Amount)), P.X, P.Y, Popup.Amount >= 25.f ? 26.f : 19.f, WithAlpha(Color, 1.f - Age * Age), true);
 		}
 
@@ -1143,29 +1147,60 @@ void AHeroHUD::Panel(float X, float Y, float W, float H, float Alpha)
 	Line(X + W, Y + H, X + W, Y + H - C, Cyan, 2.5f);
 }
 
+namespace
+{
+	/** Roboto as a vector (runtime) font: text is rasterised at its final pixel size, so it stays sharp at any scale.
+	 *  Slate's fallback font covers Chinese. */
+	UFont* HudFont()
+	{
+		static TWeakObjectPtr<UFont> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = LoadObject<UFont>(nullptr, TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+		}
+		return Cached.Get();
+	}
+
+	/** HUD sizes are in 1080p reference pixels; Slate sizes are points at 96 DPI (1 pt = 4/3 px). */
+	FSlateFontInfo HudFontInfo(float SizeRef, float Scale)
+	{
+		const bool bHeading = SizeRef >= 17.f;
+		return FSlateFontInfo(HudFont(), FMath::Max(6, FMath::RoundToInt(SizeRef * Scale * 0.72f)), bHeading ? FName(TEXT("Bold")) : FName(TEXT("Regular")));
+	}
+}
+
 void AHeroHUD::Text(const FString& InStr, float X, float Y, float Size, const FLinearColor& Color, bool bCenter)
 {
 	// Every string on the HUD goes through here, so this is where the language switch happens.
 	const FString Str = HeroLocale::Tr(InStr);
-	UFont* Font = GEngine->GetLargeFont();
-	const float Scale = Size * S / FMath::Max(1.f, (float)Font->GetMaxCharHeight());
-	float PX = X * S;
-	if (bCenter)
+	if (!HudFont())
 	{
-		PX -= TextWidth(Str, Size) * S * 0.5f;
+		UFont* Font = GEngine->GetLargeFont();
+		const float Scale = Size * S / FMath::Max(1.f, (float)Font->GetMaxCharHeight());
+		const float PX = X * S - (bCenter ? TextWidth(Str, Size) * S * 0.5f : 0.f);
+		DrawText(Str, WithAlpha(Shadow, Shadow.A * Color.A), PX + 1.5f * S, Y * S + 1.5f * S, Font, Scale);
+		DrawText(Str, Color, PX, Y * S, Font, Scale);
+		return;
 	}
-	DrawText(Str, WithAlpha(Shadow, Shadow.A * Color.A), PX + 1.5f * S, Y * S + 1.5f * S, Font, Scale);
-	DrawText(Str, Color, PX, Y * S, Font, Scale);
+	FCanvasTextItem Item(FVector2D(X * S, Y * S), FText::FromString(Str), HudFontInfo(Size, S), Color);
+	Item.bCentreX = bCenter;
+	Item.EnableShadow(WithAlpha(Shadow, Shadow.A * Color.A * 0.9f), FVector2D(1.f, 1.f) * FMath::Max(1.f, S * 1.2f));
+	Canvas->DrawItem(Item);
 }
 
 float AHeroHUD::TextWidth(const FString& InStr, float Size)
 {
 	const FString Str = HeroLocale::Tr(InStr);
-	UFont* Font = GEngine->GetLargeFont();
-	const float Scale = Size / FMath::Max(1.f, (float)Font->GetMaxCharHeight());
-	float W = 0.f, H = 0.f;
-	GetTextSize(Str, W, H, Font, Scale);
-	return W;
+	if (!HudFont())
+	{
+		UFont* Font = GEngine->GetLargeFont();
+		float W = 0.f, H = 0.f;
+		GetTextSize(Str, W, H, Font, Size / FMath::Max(1.f, (float)Font->GetMaxCharHeight()));
+		return W;
+	}
+	// Measured at the real pixel size, then back in reference units.
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	return Measure->Measure(Str, HudFontInfo(Size, S)).X / FMath::Max(S, 0.01f);
 }
 
 void AHeroHUD::Line(float X1, float Y1, float X2, float Y2, const FLinearColor& Color, float Thickness)

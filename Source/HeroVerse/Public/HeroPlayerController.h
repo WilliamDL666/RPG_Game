@@ -98,6 +98,9 @@ public:
 	/** Debug: chase camera distance, for close-up screenshots. */
 	UFUNCTION(Exec)
 	void HvArm(float Length);
+	/** Debug: move the hero to a world position (cm) and point the camera with yaw/pitch, for screenshots. */
+	UFUNCTION(Exec)
+	void HvTp(float X, float Y, float Z, float Yaw = 0.f, float Pitch = -10.f);
 	UFUNCTION(Exec)
 	void HvLang() { OnLanguage(); }
 	UFUNCTION(Exec)

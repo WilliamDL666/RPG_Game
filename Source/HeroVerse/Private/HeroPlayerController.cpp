@@ -341,6 +341,21 @@ void AHeroPlayerController::OnViewToggle()
 	}
 }
 
+void AHeroPlayerController::HvTp(float X, float Y, float Z, float Yaw, float Pitch)
+{
+	if (APawn* Mine = GetPawn())
+	{
+		Mine->TeleportTo(FVector(X, Y, Z), FRotator(0.f, Yaw, 0.f));
+		if (ACharacter* Body = Cast<ACharacter>(Mine))
+		{
+			// Hang in place so the shot is taken from where it was asked for.
+			Body->GetCharacterMovement()->StopMovementImmediately();
+			Body->GetCharacterMovement()->SetMovementMode(Z > 2000.f ? MOVE_Flying : MOVE_Falling);
+		}
+	}
+	SetControlRotation(FRotator(Pitch, Yaw, 0.f));
+}
+
 void AHeroPlayerController::HvArm(float Length)
 {
 	if (AHeroCharacter* Hero = GetHero())

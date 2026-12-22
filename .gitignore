@@ -22,3 +22,4 @@ Content/Maps/NYC_HeroCity_BuiltData.uasset
 Content/MartialArtsFightGame/
 # Old Tripo mech import: its Anims are copies of the martial-arts pack. Rebuild with Scripts/import_hero.py (HERO_NAME=Mech).
 Content/Characters/Mech/
+Content/NewYorkCity/
