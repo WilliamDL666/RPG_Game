@@ -219,7 +219,7 @@ private:
 	void AddXP(int32 Amount);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	float NextSave = 30.f;
-	bool bKeepSave = true;
+	bool bKeepSave = true, bTestRun = false;
 	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
 	UPROPERTY() TObjectPtr<UInputAction> LanguageAction;
 	UPROPERTY() TObjectPtr<UInputAction> TimeAction;

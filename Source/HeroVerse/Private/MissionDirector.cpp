@@ -200,10 +200,21 @@ void AMissionDirector::ClearProps()
 
 FVector AMissionDirector::GroundAt(const FVector& Around, float Min, float Max)
 {
-	const FVector Spot = GetWorld()->GetSubsystem<UCityInfo>()->PickGroundPoint(Around, Min, Max, Rng);
-	FHitResult Hit;
+	// Real street level with open sky above it: not the top of an awning, a parasol or a parked truck.
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(MissionGround), true);
-	return GetWorld()->LineTraceSingleByChannel(Hit, Spot + FVector(0.f, 0.f, 150.f), Spot - FVector(0.f, 0.f, 500.f), ECC_Visibility, Query) ? Hit.ImpactPoint : Spot;
+	FVector Best = Around;
+	float BestScore = TNumericLimits<float>::Max();
+	for (int32 Try = 0; Try < 16; ++Try)
+	{
+		const FVector Spot = GetWorld()->GetSubsystem<UCityInfo>()->PickGroundPoint(Around, Min, Max, Rng);
+		FHitResult Hit, Roof;
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, Spot + FVector(0.f, 0.f, 150.f), Spot - FVector(0.f, 0.f, 900.f), ECC_Visibility, Query)) { continue; }
+		const bool bCovered = GetWorld()->LineTraceSingleByChannel(Roof, Hit.ImpactPoint + FVector(0.f, 0.f, 20.f), Hit.ImpactPoint + FVector(0.f, 0.f, 900.f), ECC_Visibility, Query);
+		const float Score = FMath::Max(0.f, Hit.ImpactPoint.Z - 25.f) + (bCovered ? 150.f : 0.f);
+		if (Score < BestScore) { BestScore = Score; Best = Hit.ImpactPoint; }
+		if (Score <= 0.f) { break; }
+	}
+	return Best;
 }
 
 void AMissionDirector::Offer()

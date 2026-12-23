@@ -17,6 +17,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "HeroVisuals.h"
 #include "HeroHUD.h"
+#include "CivilianCharacter.h"
 #include "HeroSave.h"
 #include "HeroSuits.h"
 #include "MissionDirector.h"
@@ -581,11 +582,25 @@ void AHeroPlayerController::HvAct(const FString& What)
 		if (AHero_Swinger* Swinger = Cast<AHero_Swinger>(Hero)) { Swinger->DebugClimbAhead(); }
 	}
 	else if (What == TEXT("climb")) { Hero->HandleMove(FVector2D(0.f, 1.f)); }
+	else if (bTestClock && What == TEXT("run")) { bTestRun = !bTestRun; Hero->HandleSprint(bTestRun); }
+	else if (bTestClock && What == TEXT("goal"))
+	{
+		// Straight to whatever the mission is pointing at.
+		FVector Goal;
+		const AMissionDirector* Director = AMissionDirector::Get(GetWorld());
+		if (Director && Director->GetWaypoint(Goal))
+		{
+			const FVector From = (Hero->GetActorLocation() - Goal).GetSafeNormal2D();
+			Hero->SetActorLocation(FVector(Goal.X, Goal.Y, FMath::Max(Goal.Z, 0.f) + 110.f) + From * 150.f, false, nullptr, ETeleportType::TeleportPhysics);
+			SetControlRotation(FRotator(-6.f, (-From).Rotation().Yaw, 0.f));
+		}
+	}
 	else if (bTestClock && What == TEXT("kill"))
 	{
 		// Everything hostile within 15 m drops dead, pushed away from the hero.
-		for (TActorIterator<AEnemyCharacter> It(GetWorld()); It; ++It)
+		for (TActorIterator<ACombatCharacter> It(GetWorld()); It; ++It)
 		{
+			if (*It == Hero || It->IsA<ACivilianCharacter>()) { continue; }
 			const FVector Away = It->GetActorLocation() - Hero->GetActorLocation();
 			if (Away.Size() < 1500.f)
 			{
@@ -709,6 +724,7 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 	}
 
 	TickMech(DeltaTime);
+	if (bTestRun) { if (AHeroCharacter* Runner = GetHero()) { Runner->HandleMove(FVector2D(0.f, 1.f)); } }
 	// Anyone standing in the lens is left out of the picture.
 	if (PlayerCameraManager)
 	{

@@ -476,7 +476,7 @@ void AEnemyCharacter::BossStrike(ACombatCharacter* Target)
 		GetWorldTimerManager().SetTimer(Land, [Self, Feet, Hit]()
 		{
 			if (!Self.IsValid() || Self->IsDead()) { return; }
-			APowerEffect::Play(EPowerEffect::Quake, Self.Get(), Feet, 1.3f, nullptr, FVector::ZeroVector, 2.f);
+			APowerEffect::Play(EPowerEffect::Quake, Self.Get(), Feet, 1.f, nullptr, FVector::ZeroVector, .7f);
 			AHeroFX::SpawnShockwave(Self->GetWorld(), Feet + FVector(0.f, 0.f, 20.f), 950.f, FLinearColor(1.f, 0.18f, 0.06f), 0.5f);
 			AHeroFX::Sound(Self->GetWorld(), Feet, EHeroCue::Rupture, 0.6f);
 			HeroCombat::HitSphere(Self.Get(), Feet + FVector(0.f, 0.f, 100.f), 900.f, Hit, 1300.f, 600.f);
