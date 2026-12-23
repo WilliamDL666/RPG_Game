@@ -1050,6 +1050,14 @@ void AHeroPlayerController::SetPauseOpen(bool bOpen)
 
 namespace
 {
+	/** The engine's own answer turns to "custom" as soon as the resolution is chosen separately. */
+	int32 QualityLevel(const UGameUserSettings* Video)
+	{
+		const Scalability::FQualityLevels& Q = Video->ScalabilityQuality;
+		const bool bSame = Q.ShadowQuality == Q.GlobalIlluminationQuality && Q.ShadowQuality == Q.ReflectionQuality && Q.ShadowQuality == Q.TextureQuality && Q.ShadowQuality == Q.EffectsQuality;
+		return bSame ? Q.ShadowQuality : INDEX_NONE;
+	}
+
 	/** 0 in the settings file means "the engine's choice": show what that really is. */
 	float RenderPercent(const UGameUserSettings* Video)
 	{
@@ -1076,7 +1084,7 @@ void AHeroPlayerController::FillPauseRows()
 	const UGameUserSettings* Video = GEngine->GetGameUserSettings();
 	static const TCHAR* Levels[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
 	static const TCHAR* Skies[] = { TEXT("Changing"), TEXT("Clear"), TEXT("Rain"), TEXT("Fog") };
-	const int32 Level = Video->GetOverallScalabilityLevel();
+	const int32 Level = QualityLevel(Video);
 	const auto OnOff = [](bool bOn) { return FString(bOn ? TEXT("Enabled") : TEXT("Disabled")); };
 	PauseRows.Add({ TEXT("Resume"), FString(), false });
 	PauseRows.Add({ TEXT("Graphics quality"), Level >= 0 && Level < 5 ? FString(Levels[Level]) : FString(TEXT("Custom")), true });
@@ -1114,7 +1122,7 @@ void AHeroPlayerController::ChangePauseRow(int32 Row, int32 Step)
 	case 0: SetPauseOpen(false); return;
 	case 1:
 	{
-		const int32 Level = Video->GetOverallScalabilityLevel();
+		const int32 Level = QualityLevel(Video);
 		const float Scale = RenderPercent(Video);
 		Video->SetOverallScalabilityLevel(FMath::Clamp((Level < 0 ? 3 : Level) + Step, 0, 3));
 		Video->SetResolutionScaleValueEx(Scale); // quality and resolution are separate choices here
