@@ -120,7 +120,9 @@ private:
 	TObjectPtr<UAnimSequence> BeamAnim;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> RamAnim;
-	/** Where missiles leave the hull. */
+	/** World position of a launch tube; even indices are the left pod. */
+	FVector MissileTube(int32 Index) const;
+	/** Where missiles leave the hull if the mesh has no pods. */
 	TArray<FName> ShoulderBones = { TEXT("clavicle_l"), TEXT("clavicle_r") };
 
 	FVector GetFeet() const;

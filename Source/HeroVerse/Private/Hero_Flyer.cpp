@@ -1,5 +1,7 @@
 #include "Hero_Flyer.h"
 
+#include "Engine/SkeletalMesh.h"
+
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -319,6 +321,28 @@ FVector AHero_Flyer::GetFeet() const
 	return GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 }
 
+FVector AHero_Flyer::MissileTube(int32 Index) const
+{
+	// The pods ride on the shoulder caps. Tube mouths relative to that bone, as modelled in blender_build_vtol.py.
+	const bool bLeft = Index % 2 == 0;
+	const int32 Tube = (Index / 2) % 6;
+	const FName Bone = bLeft ? TEXT("mech_cap_l") : TEXT("mech_cap_r");
+	const FReferenceSkeleton& Skeleton = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const int32 Found = Skeleton.FindBoneIndex(Bone);
+	if (Found == INDEX_NONE)
+	{
+		return GetMesh()->GetSocketLocation(ShoulderBones[Index % 2]) + FVector(0.f, 0.f, 120.f);
+	}
+	FQuat Rest = FQuat::Identity;
+	for (int32 b = Found; b != INDEX_NONE; b = Skeleton.GetParentIndex(b))
+	{
+		Rest = Skeleton.GetRefBonePose()[b].GetRotation() * Rest;
+	}
+	const FVector Offset((bLeft ? 5.5f : -5.5f) + (Tube % 3 - 1) * 4.7f, 4.8f, 21.f + (Tube / 3) * 4.7f);
+	const FTransform Now = GetMesh()->GetSocketTransform(Bone);
+	return Now.GetLocation() + Now.GetRotation().RotateVector(Rest.UnrotateVector(Offset)) * GetMesh()->GetComponentScale().X;
+}
+
 bool AHero_Flyer::PerformAbility(int32 Slot)
 {
 	UWorld* World = GetWorld();
@@ -349,40 +373,55 @@ bool AHero_Flyer::PerformAbility(int32 Slot)
 		{
 			PlayOneShot(StompAnim, 1.3f); // braces as the pods fire
 		}
-		for (int32 i = 0; i < Impacts.Num(); ++i)
+		// Eight missiles from alternating pods, each half as strong as the old four, two to a target when four are locked.
+		constexpr int32 Salvo = 8;
+		constexpr int32 Steps = 11;
+		constexpr float Flight = 0.55f;
+		for (int32 i = 0; i < Salvo; ++i)
 		{
-			const FVector Pod = GetMesh()->GetSocketLocation(ShoulderBones[i % ShoulderBones.Num()]) + FVector(0.f, 0.f, 120.f);
-			// Each missile climbs out of its pod, then dives on the target.
-			const FVector Apex = FMath::Lerp(Pod, Impacts[i], 0.35f) + FVector(0.f, 0.f, 1400.f);
-			const float Delay = 0.1f * i;
-			TWeakObjectPtr<AHero_Flyer> Self(this);
-			const TWeakObjectPtr<ACombatCharacter> Victim = Locked[i];
-			const FVector Fallback = Impacts[i];
-			FTimerHandle Launch, Hit;
-			GetWorldTimerManager().SetTimer(Launch, [Self, Pod, Apex]()
+			const int32 Lock = i % Impacts.Num();
+			const float Delay = 0.02f + 0.07f * i;
+			const TWeakObjectPtr<AHero_Flyer> Self(this);
+			const TWeakObjectPtr<ACombatCharacter> Victim = Locked[Lock];
+			const FVector Fallback = Impacts[Lock];
+			// Fans out sideways and up from the tube, then curls in on the target.
+			const float Side = i % 2 ? -1.f : 1.f;
+			const float Reach = FMath::Clamp(FVector::Dist(GetActorLocation(), Fallback) / 3000.f, 0.2f, 1.f);
+			const FVector Bend = Reach * (GetActorRightVector() * Side * FMath::FRandRange(-900.f, -250.f) + FVector(0.f, 0.f, FMath::FRandRange(450.f, 900.f)));
+			const TSharedRef<FVector> Tip = MakeShared<FVector>(FVector::ZeroVector);
+			const TSharedRef<FVector> Tube = MakeShared<FVector>(FVector::ZeroVector);
+			for (int32 Step = 0; Step <= Steps; ++Step)
 			{
-				if (Self.IsValid())
+				FTimerHandle Handle;
+				GetWorldTimerManager().SetTimer(Handle, [Self, Victim, Fallback, Bend, Tip, Tube, Step, i]()
 				{
-					AHeroFX::SpawnBeam(Self->GetWorld(), Pod, Apex, FLinearColor(1.f, 0.7f, 0.3f), 14.f, 0.3f);
-					AHeroFX::SpawnShockwave(Self->GetWorld(), Pod, 160.f, FLinearColor(1.f, 0.6f, 0.2f), 0.2f);
-					Self->AddCameraShake(3.f);
-				}
-			}, 0.02f + Delay, false);
-			GetWorldTimerManager().SetTimer(Hit, [Self, Victim, Fallback, Apex]()
-			{
-				if (!Self.IsValid())
-				{
-					return;
-				}
-				const FVector Impact = Victim.IsValid() && !Victim->IsDead() ? Victim->GetActorLocation() : Fallback;
-				UWorld* W = Self->GetWorld();
-				AHeroFX::SpawnBeam(W, Apex, Impact, FLinearColor(1.f, 0.5f, 0.1f), 16.f, 0.22f);
-				AHeroFX::SpawnShockwave(W, Impact - FVector(0.f, 0.f, 60.f), 330.f, FLinearColor(1.f, 0.5f, 0.1f), 0.4f);
-				AHeroFX::SpawnShockwave(W, Impact - FVector(0.f, 0.f, 60.f), 170.f, FLinearColor(1.f, 0.95f, 0.7f), 0.25f);
-				AHeroFX::Sparks(W,Impact,ESpark::Explosion,.92f);
-				Self->HitArea(Impact, 330.f, 24.f, 600.f, 400.f, 0.7f);
-				Self->AddCameraShake(5.f);
-			}, 0.4f + Delay, false);
+					if (!Self.IsValid())
+					{
+						return;
+					}
+					UWorld* W = Self->GetWorld();
+					if (Step == 0)
+					{
+						*Tube = *Tip = Self->MissileTube(i);
+						AHeroFX::Pattern(W, *Tube, 90.f, FLinearColor(1.f, 0.55f, 0.15f), 0.16f, EPowerShape::Flare);
+						Self->AddCameraShake(1.6f);
+						return;
+					}
+					const FVector Impact = Victim.IsValid() && !Victim->IsDead() ? Victim->GetActorLocation() : Fallback;
+					const float T = FMath::Square(float(Step) / Steps) * 0.4f + float(Step) / Steps * 0.6f; // speeds up as it dives
+					const FVector Next = FMath::Lerp(*Tube, Impact, T) + Bend * (4.f * T * (1.f - T));
+					AHeroFX::SpawnBeam(W, *Tip, Next, FLinearColor(1.f, 0.42f, 0.1f), 6.f, 0.2f);
+					*Tip = Next;
+					if (Step == Steps)
+					{
+						AHeroFX::SpawnShockwave(W, Impact - FVector(0.f, 0.f, 60.f), 330.f, FLinearColor(1.f, 0.5f, 0.1f), 0.4f);
+						AHeroFX::Pattern(W, Impact, 170.f, FLinearColor(1.f, 0.38f, 0.08f), 0.3f, EPowerShape::Flare);
+						AHeroFX::Sparks(W, Impact, ESpark::Burst, 1.2f);
+						Self->HitArea(Impact, 330.f, 12.f, 600.f, 400.f, 0.7f);
+						Self->AddCameraShake(3.5f);
+					}
+				}, Delay + Flight * Step / Steps, false);
+			}
 		}
 		return true;
 	}

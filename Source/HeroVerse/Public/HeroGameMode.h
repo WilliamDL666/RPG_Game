@@ -51,4 +51,8 @@ private:
 
 	FTimerHandle ReinforceTimer;
 	FRandomStream EnemyRng;
+
+	/** Effects and sounds that are played by name: held here so they stay loaded. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> EffectAssets;
 };

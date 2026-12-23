@@ -1,5 +1,7 @@
 #include "HeroGameMode.h"
 
+#include "HeroFX.h"
+
 #include "CityGenerator.h"
 #include "CityInfo.h"
 #include "GameFramework/PlayerStart.h"
@@ -43,6 +45,7 @@ void AHeroGameMode::StartPlay()
 		GetWorld()->SpawnActor<ACityClock>();
 	}
 	Super::StartPlay();
+	EffectAssets.Append(AHeroFX::Warm(GetWorld(), GetStartLocation() - FVector(0.f, 0.f, 3000.f)));
 
 	EnemyRng.Initialize(7);
 	for (int32 i = 0; i < StartingSquads; ++i)

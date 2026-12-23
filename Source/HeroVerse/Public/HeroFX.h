@@ -27,6 +27,9 @@ public:
 	static AHeroFX* Pattern(UWorld* World, const FVector& Point, float Size, FLinearColor Color, float Seconds,
 		EPowerShape Shape, FVector Normal = FVector::UpVector);
 	static void Sparks(UWorld* World, FVector At, ESpark Type, float Scale, FVector Dir = FVector::UpVector);
+	/** Loads every effect and sound up front and plays each particle system once out of sight, so the first
+	 *  explosion does not stall the game. The caller keeps the returned assets alive. */
+	static TArray<UObject*> Warm(UWorld* World, const FVector& Hidden);
 	static void Sound(UWorld* World, FVector At, EHeroCue Cue, float Pitch = 1.f);
 private:
 	UPROPERTY()

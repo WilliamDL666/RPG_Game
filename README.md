@@ -66,8 +66,8 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 
 ### 资产与重建
 
-- `SourceArt/Vanguard/Vanguard.blend` 保存独立部件、刚性绑定与动作。比例按 UE 人偶制作，在游戏中整体放大 4 倍。模型约高 7.28 米，有 664 个独立封闭部件、59,316 个三角面和 34 根附加骨骼。四张 2048² 贴图分别提供底色、法线、ORM 和自发光。
-- `Scripts/blender_build_vtol.py` 从 `SourceArt/Toon/SKM_Manny.fbx` 创建可编辑工程并导出网格和动画 FBX。运行会覆盖同目录下生成的文件，手工修改前请另存副本。
+- `SourceArt/Vanguard/Vanguard.blend` 保存独立部件、刚性绑定与动作。比例按 UE 人偶制作，在游戏中整体放大 4 倍。模型约高 7.28 米，有 783 个独立封闭部件、68,892 个三角面和 34 根附加骨骼。四张 2048² 贴图分别提供底色、法线、ORM 和自发光。
+- `Scripts/blender_build_vtol.py` 从 `SourceArt/Toon/SKM_Manny.fbx` 创建可编辑工程并导出网格和动画 FBX。运行会覆盖同目录下生成的文件，手工修改前请另存副本。加 `-- --mesh-only` 只重建网格，配合 `import_vanguard.py -newOnly` 可跳过已有动画；导弹发射口的位置写在 `AHero_Flyer::MissileTube`，改动导弹舱后要同步。
 - 用 Python 运行 `Scripts/vanguard_audio.py` 生成音效。运行 UE Python 命令脚本 `Scripts/import_vanguard.py` 将资源导入 `/Game/Characters/Vanguard`。共用 `SK_Mannequin`。工程已包含生成物，游玩时无需重建。
 - `HeroFX` 使用 Niagara 的定向、径向和爆发粒子，并通过程序化网格绘制光带、力场和施法图形。14 段 `Cast_*` 动作位于同一资产目录。
 
@@ -150,6 +150,9 @@ python E:/RPG/Scripts/make_ui_textures.py
 
 - **昼夜**：`ACityClock` 控制太阳、月光、天光、雾、曝光和路灯，一整天约 24 分钟；按 **N** 快进到下一个时段（早晨 / 下午 / 黄昏 / 夜晚）。
 - **敌人残骸**：APEX 机器人死亡后核心过载并炸成 11 块物理残骸（`ARobotWreck`）。重建：`HV_STYLE=apex HV_CHUNKS=1` 运行 `blender_build_hero_armor.py`，再运行 `import_apex_wreck.py`。
+- **夜间窗灯**：`Scripts/add_city_windows.py`（编辑器 Python 命令脚本）给本地城市包的 `M_Main01` 加上随机亮灯的房间，由 `/Game/City/MPC_City` 的 `Night` 参数控制。城市包不在仓库里，换电脑后需要重跑一次。
+- **预加载**：`AHeroFX::Warm` 在开局载入并持有所有按名字调用的特效和音效，避免第一次爆炸时卡顿。新增这类资源时要加进列表。
+- **帧率**：`HvPerf <标签> [帧数]` 把平均、最慢 5%、最差帧和 GPU 耗时写进日志。
 - **测试命令**：`HvTime <小时>`（负数等于按 N）、`HvAct kill | wall | climb | swing | unswing`。
 
 ## 主角装甲

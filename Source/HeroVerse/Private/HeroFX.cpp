@@ -40,6 +40,31 @@ void AHeroFX::Sparks(UWorld* World, FVector At, ESpark Type, float Scale, FVecto
 	}
 }
 
+TArray<UObject*> AHeroFX::Warm(UWorld* World, const FVector& Hidden)
+{
+	TArray<UObject*> Kept;
+	for (const TCHAR* Name : { TEXT("NS_DirectionalBurst"), TEXT("NS_RadialBurst"), TEXT("NS_SimpleExplosion") })
+	{
+		Kept.Add(VanguardAsset<UNiagaraSystem>(Name));
+	}
+	for (const TCHAR* Name : { TEXT("S_Hatch"), TEXT("S_Fold"), TEXT("S_Drop"), TEXT("S_Cast"), TEXT("S_Well"),
+		TEXT("S_Swipe"), TEXT("S_Strike"), TEXT("S_Break"), TEXT("S_Fling"), TEXT("S_Rupture") })
+	{
+		Kept.Add(VanguardAsset<USoundWave>(Name));
+	}
+	for (const TCHAR* Path : { TEXT("/Game/Characters/Vanguard/Effects/M_Singularity.M_Singularity"),
+		TEXT("/Game/Characters/Vanguard/Effects/M_PhaseEcho.M_PhaseEcho") })
+	{
+		Kept.Add(LoadObject<UObject>(nullptr, Path));
+	}
+	Kept.Remove(nullptr);
+	for (const ESpark Type : { ESpark::Vent, ESpark::Burst, ESpark::Explosion })
+	{
+		Sparks(World, Hidden, Type, 0.05f);
+	}
+	return Kept;
+}
+
 void AHeroFX::Sound(UWorld* World, FVector At, EHeroCue Cue, float Pitch)
 {
 	static const TCHAR* Names[] = {TEXT("S_Hatch"),TEXT("S_Fold"),TEXT("S_Drop"),TEXT("S_Cast"),TEXT("S_Well"),

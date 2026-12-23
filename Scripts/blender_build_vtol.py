@@ -105,6 +105,11 @@ def textures():
         img.file_format='PNG';img.filepath_raw=str(out/(name+'.png'));img.save()
         if i in (0,3):img.colorspace_settings.name='sRGB'
 textures()
+# The atlas above is the plain factory finish: put the hero's colours back on, from the same originals each time.
+import subprocess
+subprocess.run(['python',str(root/'Scripts/repaint_vanguard.py')],check=True)
+for img in bpy.data.images:
+    if img.name.startswith('T_Vanguard_'):img.source='FILE';img.reload()
 paint=bpy.data.materials.new('Vanguard_Alloy');paint.use_nodes=True
 nodes=paint.node_tree.nodes;link=paint.node_tree.links.new
 pbr=nodes.get('Principled BSDF')
@@ -416,8 +421,62 @@ for d,s in [('l',1),('r',-1)]:
         if tag=='tail':
             pane([(8,8),(20,26),(19,30),(7,18)],2,2.4,D,'Fin')
             pane([(13,18),(18,25),(18,28),(13,21)],2.4,2.7,L,'Edge')
+# Field equipment: everything that breaks up the outline. It rides on the same hubs, so it folds with the frame.
+slab(head,O,'Crest',[(-.8,-11.5,171),(-.8,-3,179.5),(-.8,11,187),(-.8,7,178)],(1.6,0,0),.14)
+for d,s in [('l',1),('r',-1)]:
+    def g(n):return 'mech_'+n+'_'+d
+    slab(head,A,'SensorFin',[(s*9,-6,168.5),(s*9,-3,173),(s*12.4,17,190),(s*12,15,182),(s*9.6,5,169)],(s*1.2,0,0),.16)
+    slab(head,L,'FinLight',[(s*10.35,-2,170.6),(s*10.35,-1,172.3),(s*12.8,11.6,182.6),(s*12.6,10.8,180.4)],(s*.5,0,0),.04)
+    pad(cab,G,'CollarBase',(s*13.5,1,160),(9.5,17,4),.5,rot(Y,s*18),.3)
+    pad(cab,A,'Collar',(s*14.5,0,162.6),(8.4,15,3.6),.45,rot(Y,s*18),.3)
+    pad(cab,D,'IntakeFrame',(s*21.4,-18.6,144),(6.8,4.6,12.4),.4,cut=.24)
+    pad(cab,K,'Intake',(s*21.4,-20.8,144),(5,.7,10.2),.12)
+    for j in range(4):pad(cab,S,'IntakeVane',(s*21.4,-21.2,140.4+j*2.4),(4.9,1.1,.5),.06,rot(X,24))
+    pad(cab,L,'IntakeGlow',(s*21.4,-20.95,138.9),(4.4,.6,.5),0)
+    # Shoulder launcher: six open tubes facing forward.
+    b=g('cap')
+    rod(b,D,'PodPost',(s*32,8,157),(s*33,8,166),3.4,14)
+    pad(b,G,'PodCradle',(s*33.5,8,165.4),(13,15,3),.35)
+    pad(b,A,'Pod',(s*33.5,8.5,172.4),(17.5,12.5,20),.7,rot(X,90),.2)
+    pad(b,D,'PodFace',(s*33.5,-1.8,172.4),(15.4,10.6,1.6),.25,rot(X,90),.2)
+    pad(b,O,'PodBand',(s*33.5,14,172.4),(17.9,12.9,2.2),.2,rot(X,90),.2)
+    for i in range(3):
+        for j in range(2):
+            x,z=s*33.5+(i-1)*4.7,170+j*4.7
+            rod(b,S,'TubeLip',(x,-3.4,z),(x,-1.8,z),2.05,14)
+            rod(b,K,'Tube',(x,-3.55,z),(x,-1.8,z),1.62,14)
+            rod(b,T,'Seeker',(x,-3.65,z),(x,-2.4,z),.62,10)
+    # Forearm cannon along the outside of the bracer.
+    b=g('bracer');M=limbs[b];a=P['lowerarm_'+d];h=(P['hand_'+d]-a).length;o=-s
+    def at(x,y,t):return a+M@V((o*x,y,h*t))
+    section(b,G,'GunMount',a,M,[(h*.2,o*10.5,0,7,8),(h*.32,o*12,0,9,11),(h*.66,o*12,0,9,10),(h*.76,o*11.6,0,6,7)])
+    section(b,A,'GunCowl',a,M,[(h*.26,o*14.6,0,5,8),(h*.36,o*15.6,0,5.4,10),(h*.6,o*15.6,0,5.4,9),(h*.7,o*14.6,0,4,6)])
+    rod(b,D,'Barrel',at(12.6,0,.7),at(12.6,0,1.32),2.5,16)
+    for t in (.84,.95,1.06):rod(b,S,'CoolingRing',at(12.6,0,t),at(12.6,0,t+.035),3.05,16)
+    rod(b,G,'Muzzle',at(12.6,0,1.26),at(12.6,0,1.42),3.3,16,3.7,.12)
+    rod(b,K,'Bore',at(12.6,0,1.42),at(12.6,0,1.426),2.7,16)
+    rod(b,L,'BoreGlow',at(12.6,0,1.424),at(12.6,0,1.432),1.7,16)
+    pad(b,L,'GunCharge',at(18.4,0,.48),(.5,2,h*.2),.06,M)
+    # Hanging skirts over the hips.
+    pad(belt,G,'SkirtHinge',(s*24.5,0,99),(3.6,15,4),.3)
+    pad(belt,A,'SideSkirt',(s*27,0,87.5),(2.8,18,21),.5,rot(Y,-s*9),.3)
+    pad(belt,B,'SkirtInset',(s*28.6,0,87.2),(.9,12.4,14),.2,rot(Y,-s*9),.25)
+    pad(belt,O,'SkirtMark',(s*28.1,0,95.2),(1.2,11,1.5),.1,rot(Y,-s*9))
+    pad(belt,A,'FrontSkirt',(s*12.6,-15.4,90.5),(11,2.4,15),.45,rot(X,-7),.24)
+    pad(belt,D,'FrontInset',(s*12.6,-16.8,90.6),(6.6,.8,9),.16,rot(X,-7),.2)
+    pad(belt,L,'SkirtLight',(s*12.6,-17.2,90.7),(1,.5,7),.05,rot(X,-7))
+    # Calf stabilisers and toe claws.
+    b=g('greave');M=limbs[b];a=P['calf_'+d];h=(P['foot_'+d]-a).length
+    def calf(x,y,t):return a+M@V((o*x,y,h*t))
+    slab(b,B,'CalfFin',[calf(9,5,.18),calf(9.6,17,.02),calf(11,26,.1),calf(10.4,17,.62),calf(9,6,.7)],M@V((o*1.5,0,0)),.18)
+    slab(b,O,'FinTip',[calf(10.2,19.4,.02),calf(10.7,25.4,.085),calf(10.6,23.2,.2),calf(10.2,18.2,.14)],M@V((o*1.9,0,0)),.1)
+    b=g('boot');ankle=P['foot_'+d]
+    for j in (-1,0,1):
+        claw=V((ankle.x+j*5.6*s,ankle.y-20,4.4))
+        line(b,G,'ClawRoot',claw+Y*4,claw,3.4,3.8,.2)
+        line(b,S,'Claw',claw,claw+V((0,-5.6,-3)),2.2,2.4,.16)
 print('Vanguard',len(parts),'closed solids',total,'triangles',len(hubs),'hubs',flush=True)
-assert total<=150000
+assert total<=190000
 for ob in parts:
     ob.parent=arm
     ob.modifiers.new('Rigid','ARMATURE').object=arm
@@ -577,7 +636,7 @@ def export(name,animation):
         bake_anim_use_all_bones=True,bake_anim_use_nla_strips=False,bake_anim_use_all_actions=False,
         bake_anim_simplify_factor=0.0,use_mesh_modifiers=False,mesh_smooth_type='EDGE')
 export('SKM_Vanguard',False)
-for name,act,count in clips:
+for name,act,count in ([] if '--mesh-only' in sys.argv else clips):
     arm.animation_data.action=act
     sc.frame_end=count+1;sc.frame_set(1)
     export(name,True)
@@ -598,7 +657,7 @@ else:
     for name,pos,target,span,index,frame in [
         ('Front',(108,-480,169),(0,0,92),220,2,1),('Open',(-211,-392,175),(0,-8,134),136,0,19),
         ('Half',(300,-270,207),(0,0,107),230,2,26),('Jet',(176,-345,390),(0,0,102),298,2,49),
-        ('Back',(215,426,189),(0,0,92),222,2,1)]:
+        ('Back',(215,426,189),(0,0,92),222,2,1),('Side',(420,-60,150),(0,0,92),220,2,1)]:
         arm.animation_data.action=clips[index][1];sc.frame_set(frame)
         cam.data.ortho_scale=span;cam.location=pos
         cam.rotation_euler=(V(target)-cam.location).to_track_quat('-Z','Y').to_euler()
