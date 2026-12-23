@@ -101,7 +101,7 @@ def crawl(t, moving):
     bp = arm.pose.bones["pelvis"]
     pr = bp.bone.matrix_local.to_quaternion()
     bp.rotation_quaternion = pr.inverted() @ hips @ pr
-    bp.location = pr.inverted() @ V((0, 14, -50 + 1.5 * breathe))
+    bp.location = pr.inverted() @ V((0, 14, -65 + 1.5 * breathe))
     bend = rot(X, 44 + 2 * breathe).to_quaternion()
     s1 = arm.data.bones["spine_01"].matrix_local.to_quaternion()
     arm.pose.bones["spine_01"].rotation_quaternion = s1.inverted() @ hips.inverted() @ bend @ hips @ s1
@@ -111,11 +111,11 @@ def crawl(t, moving):
     for d, s in SIDES:
         hand_step = stride(0 if d == "l" else 1)
         foot_step = stride(1 if d == "l" else 0)
-        q = limb("upperarm_" + d, "lowerarm_" + d, (0.45 * s, -0.35 - 0.3 * hand_step, -0.82), upper)
-        r = limb("lowerarm_" + d, "hand_" + d, (0.12 * s, -0.2 - 0.22 * hand_step, -0.97), q)
-        limb("hand_" + d, "middle_01_" + d, (0.15 * s, -0.85, -0.5), r)
-        q = limb("thigh_" + d, "calf_" + d, (0.68 * s, -0.55 - 0.25 * foot_step, -0.48), hips)     # knees out wide
-        r = limb("calf_" + d, "foot_" + d, (0.32 * s, 0.6 + 0.15 * foot_step, -0.73), q)
+        q = limb("upperarm_" + d, "lowerarm_" + d, (0.78 * s, -0.5 - 0.35 * hand_step, -0.42), upper)     # elbows out
+        r = limb("lowerarm_" + d, "hand_" + d, (0.12 * s, -0.45 - 0.25 * hand_step, -0.88), q)
+        limb("hand_" + d, "middle_01_" + d, (0.15 * s, -0.95, -0.12), r)
+        q = limb("thigh_" + d, "calf_" + d, (0.85 * s, -0.42 - 0.3 * foot_step, 0.12), hips)     # knees out wide
+        r = limb("calf_" + d, "foot_" + d, (0.1 * s, 0.8 + 0.1 * foot_step, -0.5), q)
         limb("foot_" + d, "ball_" + d, (0.15 * s, -0.55, -0.82), r)
 
 
@@ -179,3 +179,9 @@ for name, act, frames in clips:
         bpy.ops.render.render(write_still=True)
         shots.append(path)
 print("HeroVerse: previews written")
+for name, act, frames in clips[1:]:
+    arm.animation_data.action = act
+    for f in (1, frames // 4 + 1, 3 * frames // 4 + 1):
+        sc.frame_set(f)
+        print("HeroVerse: heights %s f%d %s" % (name, f, {b: round((arm.matrix_world @ arm.pose.bones[b].head).z, 1)
+              for b in ("pelvis", "spine_05", "head", "hand_l", "hand_r", "middle_01_l", "foot_l", "foot_r", "ball_l", "ball_r", "calf_l")}))

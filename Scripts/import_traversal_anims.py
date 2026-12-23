@@ -14,8 +14,7 @@ skeleton = unreal.load_asset("/Game/Characters/Mannequins/Meshes/SK_Mannequin")
 import os
 NAMES = [n for n in os.environ.get("HV_CLIPS", "Trav_Swing,Trav_WallIdle,Trav_WallCrawl").split(",") if n]
 for name in NAMES:
-    if eal.does_asset_exist(DEST + "/" + name):
-        eal.delete_asset(DEST + "/" + name)
+    # Import over an existing clip: hero classes reference it, and force-deleting it crashes the commandlet.
     ui = unreal.FbxImportUI()
     ui.set_editor_property("automated_import_should_detect_type", False)
     ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_ANIMATION)

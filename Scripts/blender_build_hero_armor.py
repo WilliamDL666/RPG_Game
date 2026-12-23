@@ -16,6 +16,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 MANNY = "E:/RPG/SourceArt/Toon/SKM_Manny.fbx"
 SUITS = "E:/RPG/SourceArt/Suits"
@@ -149,7 +150,7 @@ def region_rules():
         out = 1 if s == "_l" else -1
         add("ThighFront" + s, "Armor_Navy", 1.0, 1.0, lambda c, n, f, s=s, hip=hip, knee=knee: f == "thigh" + s and 0.15 < along(c, hip, knee) < 0.85 and n.y < -0.2,
             gap=("along", (hip, knee), 0.5, 0.02))
-        add("ThighSide" + s, "Armor_Silver", 1.1, 0.9, lambda c, n, f, s=s, hip=hip, knee=knee, out=out: f == "thigh" + s
+        add("ThighSide" + s, "Armor_Silver", 1.8, 0.9, lambda c, n, f, s=s, hip=hip, knee=knee, out=out: f == "thigh" + s
             and 0.1 < along(c, hip, knee) < 0.75 and n.x * out > 0.55)
         add("Knee" + s, "Armor_Silver", 1.7, 1.2, lambda c, n, f, s=s, knee=knee: f in ("thigh" + s, "calf" + s) and (c - knee).length < 8.5 and n.y < -0.25)
         add("Shin" + s, "Armor_Navy", 1.0, 1.0, lambda c, n, f, s=s, knee=knee, ankle=ankle: f == "calf" + s and 0.18 < along(c, knee, ankle) < 0.82 and n.y < 0.0,
@@ -205,44 +206,94 @@ def in_gap(c, gap):
     return abs(along(c, a, b) - at) < half
 
 
+# One clean base surface that every plate is cut from. The body's vertices are split along its UV seams, which left
+# false edges in the middle of plates: weld them, then iron out the mannequin's own panel lines (hands and feet keep
+# their shape). Bone families travel with the mesh as face data, so they survive welding and subdividing.
+FAMILIES = sorted(set(FAM))
+base = bmesh.new()
+base.from_mesh(mesh)
+base.transform(world)
+fam_layer = base.faces.layers.int.new("fam")
+for face in base.faces:
+    fams = [FAM[v.index] for v in face.verts]
+    face[fam_layer] = FAMILIES.index(max(sorted(set(fams)), key=fams.count))
+bmesh.ops.remove_doubles(base, verts=base.verts, dist=0.02)
+soft = [v for v in base.verts if not v.is_boundary and not any(FAMILIES[f[fam_layer]][:4] in ("hand", "foot", "ball") for f in v.link_faces)]
+head_only = [v for v in soft if all("head" in FAMILIES[f[fam_layer]] for f in v.link_faces)]
+for _ in range(7):
+    bmesh.ops.smooth_vert(base, verts=soft, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+for _ in range(14):
+    bmesh.ops.smooth_vert(base, verts=head_only, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+base.normal_update()
+surface = BVHTree.FromBMesh(base)
+base_mesh = bpy.data.meshes.new("ArmorBase")
+base.to_mesh(base_mesh)
+print("HeroVerse: base %d -> %d verts" % (len(mesh.vertices), len(base.verts)))
+base.free()
+FINE = ("Visor", "Emblem", "Jaw", "Crest", "WristLight", "ShinLight", "Eye", "Core")
+
 parts = []
 for rule in (apex_rules() if STYLE == "apex" else region_rules()):
     bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bm.transform(world)
-    bm.verts.ensure_lookup_table()
-    bm.faces.ensure_lookup_table()
-    keep = []
-    for face in bm.faces:
-        c = face.calc_center_median()
-        fams = {FAM[v.index] for v in face.verts}
-        f = max(fams, key=lambda k: sum(1 for v in face.verts if FAM[v.index] == k))
-        if rule["test"](c, face.normal, f) and not in_gap(c, rule["gap"]):
-            keep.append(face)
-    if not keep:
+    bm.from_mesh(base_mesh)
+    layer = bm.faces.layers.int["fam"]
+
+    def wanted():
+        out = set()
+        for face in bm.faces:
+            c = face.calc_center_median()
+            if rule["test"](c, face.normal, FAMILIES[face[layer]]) and not in_gap(c, rule["gap"]):
+                out.add(face)
+        return out
+
+    # Refine around the region first, so the cut follows the intended outline instead of the body's big triangles.
+    near = wanted()
+    if not near:
         print("HeroVerse: region %s is empty" % rule["name"])
         bm.free()
         continue
-    keep_set = set(keep)
+    for _ in range(2):
+        near |= {g for f in near for v in f.verts for g in v.link_faces}
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in near], context="FACES")
+    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=3 if rule["name"].split("_")[0] in FINE else 1, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    bm.normal_update()
+    keep_set = wanted()
+    # Clean the outline: drop triangles that stick out, fill notches.
+    for _ in range(4):
+        beside = {f: [g for e in f.edges for g in e.link_faces if g is not f] for f in bm.faces}
+        keep_set.update([f for f in bm.faces if f not in keep_set and sum(g in keep_set for g in beside[f]) >= 2
+                         and not in_gap(f.calc_center_median(), rule["gap"])])
+        keep_set.difference_update([f for f in list(keep_set) if sum(g in keep_set for g in beside[f]) < 2])
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in keep_set], context="FACES")
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-    # The cut follows the body's triangles, so its outline is ragged: relax the boundary loop a few times
-    # (each boundary vertex moves halfway to the middle of its two boundary neighbours) for clean plate edges.
+    # Relax the outline: boundary vertices move toward the middle of their boundary neighbours, the band of vertices
+    # behind them evens out along with them (or the triangles there would fold), and everything snaps back onto the body.
     bm.normal_update()
-    for _ in range(8):
-        moves = {}
-        for v in bm.verts:
-            if not v.is_boundary:
-                continue
-            ring = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
-            if len(ring) == 2:
-                moves[v] = (ring[0].co + ring[1].co) * 0.5
+    ring_of = {v: [e.other_vert(v) for e in v.link_edges if e.is_boundary] for v in bm.verts if v.is_boundary}
+    band, front = set(), set(ring_of)
+    for _ in range(6):
+        front = {e.other_vert(v) for v in front for e in v.link_edges} - set(ring_of) - band
+        band |= front
+    around = {v: [e.other_vert(v) for e in v.link_edges] for v in band}
+    for step in range(24 if rule["name"].split("_")[0] in FINE else 45):
+        moves = {v: (r[0].co + r[1].co) * 0.5 if len(r) == 2 else sum((e.co for e in r), Vector()) / len(r) for v, r in ring_of.items()}
+        moves.update({v: sum((o.co for o in near_v), Vector()) / len(near_v) for v, near_v in around.items()})
         for v, target in moves.items():
             v.co = v.co.lerp(target, 0.5)
+        if step % 5 == 4:
+            for v in moves:
+                hit = surface.find_nearest(v.co)[0]
+                if hit:
+                    v.co = hit
+    for v in list(ring_of) + list(band):
+        hit = surface.find_nearest(v.co)[0]
+        if hit:
+            v.co = hit
     # Push out along the smoothed normals, then give the plate its thickness (outer shell + inner shell + rim).
     bm.normal_update()
     for v in bm.verts:
-        v.co += v.normal * rule["offset"]
+        v.co += v.normal * (rule["offset"] + 0.35)  # the smoothed base sits slightly inside the body
     shell = bmesh.ops.extrude_face_region(bm, geom=list(bm.faces))
     new_verts = [e for e in shell["geom"] if isinstance(e, bmesh.types.BMVert)]
     for v in new_verts:
@@ -277,6 +328,40 @@ for rule in (apex_rules() if STYLE == "apex" else region_rules()):
     parts.append(ob)
     print("HeroVerse: %-14s %5d faces" % (rule["name"], len(data.polygons)))
 
+# ---------------------------------------------------------------- Wreckage: the same plates as loose static pieces
+# Each chunk is baked in body space with its origin on a bone, so the game can put it exactly where the limb was.
+if STYLE == "apex" and os.environ.get("HV_CHUNKS"):
+    CHUNKS = {"Head": ("head", ("Head", "Eye")), "Torso": ("spine_04", ("Torso", "Core")), "Waist": ("pelvis", ("Waist",))}
+    for s in ("_l", "_r"):
+        CHUNKS["Shoulder" + s] = ("upperarm" + s, ("Shoulder" + s, "UpperArm" + s))
+        CHUNKS["Forearm" + s] = ("lowerarm" + s, ("Forearm" + s, "Hand" + s))
+        CHUNKS["Thigh" + s] = ("thigh" + s, ("Thigh" + s,))
+        CHUNKS["Shin" + s] = ("calf" + s, ("Knee" + s, "Shin" + s, "Foot" + s))
+    by_name = {ob.name: ob for ob in parts}
+    os.makedirs(OUT + "/Chunks", exist_ok=True)
+    for chunk, (bone, names) in CHUNKS.items():
+        copies = []
+        for n in names:
+            ob = bpy.data.objects.new("tmp_" + n, by_name[n].data.copy())
+            scene.collection.objects.link(ob)
+            ob.data.transform(Matrix.Translation(-P[bone]) @ body.matrix_world)
+            copies.append(ob)
+        bpy.ops.object.select_all(action="DESELECT")
+        for ob in copies:
+            ob.select_set(True)
+        bpy.context.view_layer.objects.active = copies[0]
+        bpy.ops.object.join()
+        ob = copies[0]
+        ob.name = ob.data.name = "SM_Wreck_" + chunk
+        dec = ob.modifiers.new("Decimate", "DECIMATE")
+        dec.ratio = 0.05
+        bpy.ops.object.modifier_apply(modifier=dec.name)
+        bpy.ops.export_scene.fbx(filepath="%s/Chunks/SM_Wreck_%s.fbx" % (OUT, chunk), use_selection=True, object_types={"MESH"},
+                                 apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL", mesh_smooth_type="FACE")
+        print("HeroVerse: chunk %s %d faces" % (chunk, len(ob.data.polygons)))
+        bpy.data.objects.remove(ob, do_unlink=True)
+    raise SystemExit
+
 # ---------------------------------------------------------------- Join, bind, export
 bpy.ops.object.select_all(action="DESELECT")
 for ob in parts:
@@ -288,7 +373,7 @@ armor.name = armor.data.name = MESH_NAME
 armor.parent = arm
 armor.matrix_parent_inverse = arm.matrix_world.inverted()
 # Robots come many at a time: thin the shell out (the plates are smooth, so they keep their shape).
-ratio = float(os.environ.get("HV_DECIMATE", "0.35" if STYLE == "apex" else "1.0"))
+ratio = float(os.environ.get("HV_DECIMATE", "0.09" if STYLE == "apex" else "0.35"))
 if ratio < 1.0:
     dec = armor.modifiers.new("Decimate", "DECIMATE")
     dec.ratio = ratio
@@ -322,7 +407,7 @@ for slot, m in enumerate(body.data.materials if STYLE != "apex" else []):
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 48
+scene.cycles.samples = 16
 scene.cycles.use_denoising = True
 scene.render.resolution_x, scene.render.resolution_y = 640, 900
 w = bpy.data.worlds.new("W")
