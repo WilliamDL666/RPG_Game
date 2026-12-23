@@ -56,7 +56,7 @@ moving.x += T * 0.10;
 return (frac(moving) - 0.5) * L - (h - 0.5) * L;""", 3, A=(uv1, ""), B=(uv2, ""), T=(time, ""), Cam=(cam, ""))
 mel.connect_material_property(wpo, "", P.MP_WORLD_POSITION_OFFSET)
 mel.connect_material_property(tint, "", P.MP_EMISSIVE_COLOR)
-fade = custom(m, node, 700, "return (1 - abs(U.x * 2 - 1)) * sin(U.y * 3.14159) * step(H.y, Amount) * 0.5 * smoothstep(90, 420, D);", 1, U=(uv0, ""), H=(uv2, ""), Amount=(amount, ""), D=(node("PixelDepth", 780), ""))
+fade = custom(m, node, 700, "return (1 - abs(U.x * 2 - 1)) * sin(U.y * 3.14159) * step(H.y, Amount) * 0.28 * smoothstep(90, 420, D);", 1, U=(uv0, ""), H=(uv2, ""), Amount=(amount, ""), D=(node("PixelDepth", 780), ""))
 mel.connect_material_property(fade, "", P.MP_OPACITY)
 done(m, "M_Rain")
 

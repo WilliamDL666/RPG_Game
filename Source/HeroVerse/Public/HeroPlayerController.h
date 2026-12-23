@@ -99,6 +99,9 @@ public:
 	/** Debug: weather 1 clear, 2 rain, 3 fog; and the pause menu, optionally on its key page. */
 	UFUNCTION(Exec)
 	void HvWeather(int32 Sky);
+	/** Debug: one robot of each kind, standing still in front of the camera. */
+	UFUNCTION(Exec)
+	void HvLineup();
 	UFUNCTION(Exec)
 	void HvPause(int32 Page);
 	int32 GetSuit() const { return SuitIndex; }

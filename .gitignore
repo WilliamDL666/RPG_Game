@@ -29,3 +29,6 @@ SourceArt/Apex/Gear/Preview_*
 
 # Synthesised by Scripts/make_audio.py; the imported copies are in Content/Audio
 SourceArt/Audio/
+
+# Packaged builds
+Packaged/

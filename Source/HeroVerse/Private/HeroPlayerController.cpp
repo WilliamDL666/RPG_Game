@@ -67,6 +67,20 @@ void AHeroPlayerController::BeginPlay()
 
 	LoadProgress();
 
+	// A copy given to a friend picks its own graphics settings the first time it runs.
+	bool bTuned = false;
+	if (FPlatformProperties::RequiresCookedData() && !GConfig->GetBool(TEXT("HeroVerse"), TEXT("Tuned"), bTuned, GGameUserSettingsIni))
+	{
+		UGameUserSettings* Video = GEngine->GetGameUserSettings();
+		Video->RunHardwareBenchmark();
+		// Epic costs a third of the frame rate for little to see: leave that choice to the player.
+		if (Video->GetOverallScalabilityLevel() < 0 || Video->GetOverallScalabilityLevel() > 2) { Video->SetOverallScalabilityLevel(2); Video->SetResolutionScaleValueEx(100.f); }
+		Video->ApplyHardwareBenchmarkResults();
+		GConfig->SetBool(TEXT("HeroVerse"), TEXT("Tuned"), true, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: first run, graphics level %d"), Video->GetOverallScalabilityLevel());
+	}
+
 	int32 StartHero = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("StartHero="), StartHero))
 	{
@@ -1207,6 +1221,25 @@ void AHeroPlayerController::TickCurtain()
 void AHeroPlayerController::HvWeather(int32 Sky)
 {
 	if (ACityAtmosphere* Air = ACityAtmosphere::Get(GetWorld())) { Air->Force(static_cast<EWeather>(FMath::Clamp(Sky, 0, 3))); }
+}
+
+void AHeroPlayerController::HvLineup()
+{
+	AHeroCharacter* Hero = GetHero();
+	if (!Hero) { return; }
+	const FRotator Facing(0.f, GetControlRotation().Yaw, 0.f);
+	const FVector Side = FRotationMatrix(Facing).GetUnitAxis(EAxis::Y);
+	const float Across[] = { -330.f, -150.f, 40.f, 300.f };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		AEnemyCharacter* Robot = AEnemyCharacter::Spawn(GetWorld(), static_cast<EEnemyKind>(i), Hero->GetActorLocation() + Facing.Vector() * 260.f + Side * Across[i]);
+		if (!Robot) { continue; }
+		Robot->SetActorRotation(Facing + FRotator(0.f, 180.f - 25.f, 0.f));
+		Robot->SetActorTickEnabled(false);
+	}
+	Hero->SetActorHiddenInGame(true);
+	Hero->SetActorEnableCollision(false);
+	Hero->GetCharacterMovement()->DisableMovement();
 }
 
 void AHeroPlayerController::HvPause(int32 Page)

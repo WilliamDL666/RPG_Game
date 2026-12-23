@@ -5,10 +5,10 @@
 FHeroSettings& FHeroSettings::Get()
 {
 	static FHeroSettings Settings;
-	static bool bLoaded = false;
-	if (!bLoaded)
+	static bool bSettingsRead = false;
+	if (!bSettingsRead)
 	{
-		bLoaded = true;
+		bSettingsRead = true;
 		const auto Read = [](const TCHAR* Key, int32& Value, int32 Low, int32 High)
 		{
 			if (GConfig->GetInt(TEXT("HeroVerse"), Key, Value, GGameUserSettingsIni)) { Value = FMath::Clamp(Value, Low, High); }

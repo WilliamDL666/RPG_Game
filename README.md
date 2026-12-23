@@ -1,6 +1,6 @@
 # HeroVerse
 
-UE 5.6 第三人称开放世界超级英雄原型。主角可从 14 个能力里自选 4 个，可变身巨人，也能召唤并驾驶一台独立的机甲。
+UE 5.6 第三人称开放世界超级英雄原型。主角可从 19 个能力里自选 4 个，可变身巨人，也能召唤并驾驶一台独立的机甲。
 
 > 接手开发请先看 `Docs/HANDOFF_GPT.md`。仓库里没有商城资源（纽约环境包、格斗动作库），恢复方法见该文件。
 
@@ -34,6 +34,8 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 | V | 从巨人恢复人形。驾驶时兼容 F 的下机操作 |
 | C | 机甲切换追尾视角 / 座舱视角 |
 | 鼠标中键 / X（机甲） | 臂炮三连发 / 地面踩踏，空中为俯冲下砸 |
+| Esc | 暂停菜单：画质、渲染分辨率、全屏、垂直同步、音量、鼠标灵敏度、天气、语言、按键设置、保存并退出 |
+| N | 快进到一天中的下一个时段 |
 | L | 中文 / English 切换（保存在 GameUserSettings.ini） |
 | Space / Shift / Ctrl | 跳跃（飞行中上升）/ 冲刺 / 闪避（飞行中下降） |
 | X / 鼠标中键 | 高空俯冲 / 蛛丝弹射（人形） |
@@ -41,7 +43,7 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 手柄：RB 攻击，LB 蛛丝弹射，LT 俯冲，RT 移动能力，X/Y 能力，Back 能力菜单，十字键下变回、左上下机、右变形，右摇杆按下切换视角。
 
 ## 主角与能力
-主角是 `AHero_Prime`（Paragon），自带蛛丝摆荡和爬墙。能力池共 14 个，任选 4 个绑到 Q/E/R/T。
+主角是 `AHero_Prime`（Paragon），自带蛛丝摆荡和爬墙。能力池共 19 个，任选 4 个绑到 Q/E/R/T。
 
 | 类别 | 能力 |
 |---|---|
@@ -129,6 +131,9 @@ python E:/RPG/Scripts/make_ui_textures.py
 
 之前 Tripo 模型的导入流程（`blender_fix_rig.py` + `import_hero.py`）仍保留，C++ 里对应的函数是 `UseImportedModel`。
 
+## 补充动作
+24 个额外的格斗、翻滚、落地动作由 `Scripts/retarget_more.py` 重定向到 `Content/MartialArtsFightGame/UE5`（商城资源，不入库），必须用完整编辑器运行（`UnrealEditor.exe ... -ExecutePythonScript=`）。
+
 ## 生成材质
 ```
 "F:\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" E:\RPG\HeroVerse.uproject -run=pythonscript -script="E:/RPG/Scripts/create_materials.py"
@@ -146,6 +151,23 @@ python E:/RPG/Scripts/make_ui_textures.py
 3. `python Scripts/make_holo_ads.py` 画虚构品牌的全息广告图；`Scripts/decorate_nyc_hightech.py` **必须在完整编辑器里跑**（`UnrealEditor.exe ... -ExecutePythonScript=`，命令行模式下射线检测无效），给高楼加 LED 边线、楼顶灯带、航空警示灯和朝向街道的动态全息屏。所有装饰都先用射线确认贴着真实墙面和楼顶，带 `HiTech` 标签，重跑会先清掉旧的。
 4. 空中交通：`Scripts/blender_build_vehicles.py` 建飞行汽车和送货无人机，`Scripts/import_city_vehicles.py` 导入；`ASkyTraffic`（游戏模式自动生成）开局用球形扫掠找不穿楼的航线，分低空、楼间、楼顶以上三层。
 旧的 1950 年代地图 `NYC_HeroCity` 已不再使用。
+
+## 任务、等级与存档
+`AMissionDirector` 轮流给出四种任务：解救人质、拦截信使、守住中继站、摧毁巨像（Boss）。站点只选在露天街面上。完成任务和击毁机器人得经验，等级上限 25，每级攻击 +2%。
+进度存在 `Saved/SaveGames/HeroVerse.sav`；测试加 `-TestSave` 会改用 `HeroVerseTest`，不碰玩家存档。
+
+## 声音与天气
+`ACityAtmosphere` 管理音乐、环境声和天气。平静和战斗两段音乐同速、同调、等长，一起播放，靠音量交叉淡化。脚步声由脚骨落地触发。
+- `python Scripts/make_audio.py` 合成全部 wav（到 `SourceArt/Audio`，不入库），同一脚本在编辑器命令行里运行则导入到 `/Game/Audio`。
+- `Scripts/build_weather.py` 生成 `M_Rain`（跟随镜头循环的雨丝）和 `M_Wet`（打湿朝上表面并积水的贴花）。
+- 设置（`FHeroSettings`）与按键都存在 GameUserSettings.ini 的 `[HeroVerse]` 段。调试命令：`HvWeather 1 晴 / 2 雨 / 3 雾`，`HvPause 0 / 1 按键页 / -1 关闭`。
+
+## 打包
+```
+set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
+"F:\Epic Games\UE_5.6\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="E:/RPG/HeroVerse.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -iostore -compressed -prereqs -archive -archivedirectory="E:/RPG/Packaged"
+```
+代码按名字加载的资源目录写在 `Config/DefaultGame.ini` 的 `DirectoriesToAlwaysCook`，新增这类目录时要补上。`Packaged/` 不入库。
 
 ## 昼夜与战斗表现
 
