@@ -134,6 +134,7 @@ void AHero_Prime::ToggleFlight()
 void AHero_Prime::ReleasePowers()
 {
 	CancelStrike();
+	EndArcana();
 	StopThrown();
 	if (HoldTime>0.f) { DropLift(false); }
 	if (bInFlight) { ToggleFlight(); }
@@ -189,6 +190,7 @@ void AHero_Prime::TickPowers(float Dt)
 		if (WellRemaining>0.f) { TickWell(Dt); }
 		if (!Thrown.IsEmpty()) {TickThrown(Dt);}
 	}
+	TickArcana(Dt);
 	if (HoldTime<=0.f) { return; }
 	HoldTime-=Dt;
 	auto* Body=HeldBody.Get();
@@ -282,14 +284,15 @@ void AHero_Prime::ShowCast(int32 Slot)
 		GetMesh()->SetPlayRate(1.f);
 	}
 	else if (Slot!=FreeFlight) { PlayOneShot(Casts[Slot],1.f); }
-	if (Slot!=GravityWell && !(Slot==Telekinesis && HoldTime<=0.f)) { AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Cast,.79f+.052f*Slot); }
+	if (Slot!=GravityWell && !(Slot==Telekinesis && HoldTime<=0.f)) { AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Cast,.79f+.052f*(Slot>GravityWell ? Slot-9 : Slot)); }
 	// Weight: every cast kicks the camera in and flares at the casting hand; the big ones also shake the ground.
-	const bool bBig = Slot==Shockwave || Slot==TimeStop || Slot==GravityWell || Slot==WebBurst || Slot==TitanForm || Slot==MechArmor;
+	const bool bBig = Slot==Shockwave || Slot==TimeStop || Slot==GravityWell || Slot==WebBurst || Slot==TitanForm || Slot==MechArmor
+		|| Slot==MeteorFall || Slot==FrostNova || Slot==Aegis;
 	ZoomPulse = 1.f;
 	ZoomPeak = bBig ? 9.f : 4.5f;
 	AddCameraShake(bBig ? 6.f : 2.5f);
 	const FLinearColor Tone = Slot<=WebBurst ? FLinearColor(.8f,.92f,1.f) : Slot==GravityWell || Slot==Telekinesis ? FLinearColor(.62f,.36f,1.f)
-		: Slot==TimeStop ? FLinearColor(1.f,.74f,.26f) : FLinearColor(.25f,.85f,1.f);
+		: Slot==TimeStop || Slot==MeteorFall ? FLinearColor(1.f,.74f,.26f) : Slot==BladeOrbit || Slot==Aegis ? HeroColor : FLinearColor(.25f,.85f,1.f);
 	AHeroFX::Pattern(GetWorld(),GetMesh()->GetSocketLocation(TEXT("hand_r")),bBig?70.f:42.f,Tone,.26f,EPowerShape::Flare);
 	if (bBig && GetCharacterMovement()->IsMovingOnGround())
 	{

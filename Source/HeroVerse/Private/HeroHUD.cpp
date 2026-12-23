@@ -20,6 +20,7 @@
 #include "HeroPlayerController.h"
 #include "TimeStop.h"
 #include "HeroLocale.h"
+#include "HeroSuits.h"
 #include "Camera/PlayerCameraManager.h"
 
 namespace
@@ -560,7 +561,7 @@ void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 	const float HintAlpha = FMath::Clamp((22.f - GetWorld()->GetTimeSeconds()) / 4.f, 0.f, 1.f);
 	if (HintAlpha > 0.f)
 	{
-		Text(TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   N Time of day   CTRL Dodge   X Dive   MMB Web zip"),
+		Text(TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Powers and suits   B Suit   V Change back   C View   L Language   N Time of day   CTRL Dodge   X Dive   MMB Web zip"),
 			CX, RefHeight - 24.f, 13.f, WithAlpha(Dim, 0.85f * HintAlpha), true);
 	}
 }
@@ -718,7 +719,9 @@ float AHeroHUD::WrappedText(const FString& InStr, float X, float Y, float Size, 
 		FString LineStr;
 		for (int32 i = 0; i <= Str.Len(); ++i)
 		{
-			if (i == Str.Len() || TextWidth(LineStr + Str[i], Size) > MaxWidth)
+			// A line never starts with punctuation: let it hang past the edge instead.
+			const bool bHang = i < Str.Len() && FString(TEXT("，。；、：！？）.,")).Contains(FString::Chr(Str[i]));
+			if (i == Str.Len() || (!bHang && TextWidth(LineStr + Str[i], Size) > MaxWidth))
 			{
 				Text(LineStr, X, Y + Used, Size, Color);
 				Used += Size * 1.45f;
@@ -783,24 +786,25 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 	auto CategoryColor = [](const FString& Category)
 	{
 		return Category == TEXT("WEB") ? FLinearColor(1.f, 0.4f, 0.4f) : Category == TEXT("TIME") ? FLinearColor(0.72f, 0.55f, 1.f)
-			: Category == TEXT("FORM") ? HudGold : Cyan;
+			: Category == TEXT("FORM") ? HudGold : Category == TEXT("ELEMENT") ? FLinearColor(0.45f, 0.75f, 1.f) : Cyan;
 	};
 
 	Rect(0.f, 0.f, ScreenW, RefHeight, FLinearColor(0.f, 0.01f, 0.03f, 0.8f));
 
-	const int32 Columns = 4;
-	const float CardW = 420.f, CardH = 150.f, Gap = 18.f;
+	const int32 Columns = 5;
+	const float CardW = 352.f, CardH = 134.f, Gap = 12.f;
 	const float GridW = Columns * CardW + (Columns - 1) * Gap;
 	const float X0 = (ScreenW - GridW) * 0.5f;
-	const float Y0 = 176.f;
+	const float Y0 = 134.f;
 
-	Text(TEXT("POWERS"), X0, 62.f, 42.f, White);
+	Text(TEXT("POWERS"), X0, 36.f, 40.f, White);
 	Text(TEXT("Click a power, then click the key to put it on  -  or point at a power and press Q / E / R / T.     TAB closes."),
-		X0, 122.f, 16.f, Dim);
+		X0, 94.f, 16.f, Dim);
 
 	const int32 Selected = PC->GetMenuSelection();
 	MenuHoverCard = INDEX_NONE;
 	MenuHoverSlot = INDEX_NONE;
+	MenuHoverSuit = INDEX_NONE;
 
 	for (int32 i = 0; i < Source->Abilities.Num(); ++i)
 	{
@@ -828,15 +832,15 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 			Frame(X, Y, CardW, CardH, bSelected ? HudGold : bHover ? White : CyanDim, bSelected ? 3.f : bHover ? 2.f : 1.f);
 		}
 
-		PowerIcon(Ability, X + 66.f, Y + 66.f, 44.f, OnKey != INDEX_NONE ? Cyan : CyanDim, White);
-		Text(Ability.Category, X + 66.f, Y + 120.f, 12.f, Accent, true);
+		PowerIcon(Ability, X + 54.f, Y + 58.f, 36.f, OnKey != INDEX_NONE ? Cyan : CyanDim, White);
+		Text(Ability.Category, X + 54.f, Y + 104.f, 12.f, Accent, true);
 
-		Text(Ability.Name.ToString().ToUpper(), X + 128.f, Y + 14.f, 21.f, White);
-		WrappedText(Ability.Description, X + 128.f, Y + 46.f, 14.f, CardW - 146.f, Dim);
+		Text(Ability.Name.ToString().ToUpper(), X + 104.f, Y + 17.f, 19.f, White);
+		WrappedText(Ability.Description, X + 104.f, Y + 42.f, 13.f, CardW - 122.f, Dim);
 		const FString Cost = Ability.bUltimate ? FString(TEXT("ULTIMATE  -  charged by dealing damage"))
 			: Ability.EnergyCost > 0.f ? FString::Printf(TEXT("%.0fs cooldown   %.0f energy"), Ability.Cooldown, Ability.EnergyCost)
 			: Ability.Cooldown<1.f ? FString::Printf(TEXT("%.1fs cooldown"), Ability.Cooldown) : FString::Printf(TEXT("%.0fs cooldown"),Ability.Cooldown);
-		Text(Cost, X + 128.f, Y + CardH - 30.f, 13.f, Ability.bUltimate ? HudGold : WithAlpha(Cyan, 0.9f));
+		Text(Cost, X + 104.f, Y + CardH - 28.f, 13.f, Ability.bUltimate ? HudGold : WithAlpha(Cyan, 0.9f));
 
 		if (OnKey != INDEX_NONE)
 		{
@@ -847,12 +851,12 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 	}
 
 	// The four key slots.
-	const float SlotW = 300.f, SlotH = 120.f, SlotGap = 24.f;
+	const float SlotW = 300.f, SlotH = 86.f, SlotGap = 24.f;
 	const int32 Rows = (Source->Abilities.Num() + Columns - 1) / Columns;
-	const float SlotsY = Y0 + Rows * (CardH + Gap) + 54.f;
+	const float SlotsY = Y0 + Rows * (CardH + Gap) + 30.f;
 	const float SlotsX = (ScreenW - (4 * SlotW + 3 * SlotGap)) * 0.5f;
 	Text(Selected != INDEX_NONE ? HeroLocale::Tr(Source->Abilities[Selected].Name.ToString()).ToUpper() + TEXT("  -  ") + HeroLocale::Tr(TEXT("ON WHICH KEY?")) : FString(TEXT("YOUR KEYS")),
-		SlotsX, SlotsY - 34.f, 18.f, Selected != INDEX_NONE ? HudGold : White);
+		SlotsX, SlotsY - 28.f, 18.f, Selected != INDEX_NONE ? HudGold : White);
 	for (int32 Slot = 0; Slot < 4; ++Slot)
 	{
 		const float X = SlotsX + Slot * (SlotW + SlotGap);
@@ -872,26 +876,56 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 			Frame(X, SlotsY, SlotW, SlotH, bTarget ? (bHover ? White : HudGold) : Cyan, bTarget ? 2.5f : 1.5f);
 		}
 
-		Rect(X + 14.f, SlotsY + 14.f, 40.f, 40.f, Cyan);
-		Text(Keys[Slot], X + 34.f, SlotsY + 18.f, 26.f, FLinearColor(0.f, 0.05f, 0.1f), true);
+		Rect(X + 14.f, SlotsY + 23.f, 40.f, 40.f, Cyan);
+		Text(Keys[Slot], X + 34.f, SlotsY + 27.f, 26.f, FLinearColor(0.f, 0.05f, 0.1f), true);
 
 		const int32 Index = Loadout.IsValidIndex(Slot) ? Loadout[Slot] : INDEX_NONE;
 		if (Source->Abilities.IsValidIndex(Index))
 		{
 			const FHeroAbility& Ability = Source->Abilities[Index];
-			PowerIcon(Ability, X + 108.f, SlotsY + 60.f, 40.f, Cyan, White);
-			Text(Ability.Name.ToString().ToUpper(), X + 160.f, SlotsY + 36.f, 18.f, White);
-			Text(Ability.Category, X + 160.f, SlotsY + 64.f, 13.f, CategoryColor(Ability.Category));
+			PowerIcon(Ability, X + 106.f, SlotsY + 43.f, 32.f, Cyan, White);
+			Text(Ability.Name.ToString().ToUpper(), X + 152.f, SlotsY + 20.f, 18.f, White);
+			Text(Ability.Category, X + 152.f, SlotsY + 47.f, 13.f, CategoryColor(Ability.Category));
 		}
 		else
 		{
-			Text(TEXT("EMPTY"), X + 160.f, SlotsY + 46.f, 18.f, Dim);
+			Text(TEXT("EMPTY"), X + 152.f, SlotsY + 30.f, 18.f, Dim);
 		}
+	}
+
+	// The wardrobe.
+	const TArray<FHeroSuit>& Suits = HeroSuits::All();
+	const float SuitsY = SlotsY + SlotH + 48.f, SuitH = 104.f;
+	const FString Title = HeroLocale::Tr(TEXT("ARMOUR SUITS"));
+	Text(Title, X0, SuitsY - 30.f, 18.f, White);
+	Text(TEXT("Click one to put it on, or press B at any time."), X0 + TextWidth(Title, 18.f) + 20.f, SuitsY - 26.f, 14.f, Dim);
+	for (int32 i = 0; i < Suits.Num(); ++i)
+	{
+		const FHeroSuit& Suit = Suits[i];
+		const float X = X0 + i * (CardW + Gap);
+		const bool bHover = Inside(X, SuitsY, CardW, SuitH);
+		const bool bWorn = i == PC->GetSuit();
+		if (bHover) { MenuHoverSuit = i; }
+		if (UTexture2D* CardArt = Skin(bWorn ? TEXT("CardSelected") : bHover ? TEXT("CardHover") : TEXT("Card")))
+		{
+			Slice9(CardArt, X, SuitsY, CardW, SuitH, 36.f, 70.f);
+		}
+		else
+		{
+			Rect(X, SuitsY, CardW, SuitH, WithAlpha(PanelColor, 0.9f));
+			Frame(X, SuitsY, CardW, SuitH, bWorn ? HudGold : bHover ? White : CyanDim, bWorn ? 3.f : 1.f);
+		}
+		// Paint chip in the suit's own colours with its light in the middle.
+		Hexagon(X + 52.f, SuitsY + SuitH * 0.5f, 32.f, Suit.Paint, Suit.Trim, 4.f);
+		Diamond(X + 52.f, SuitsY + SuitH * 0.5f, 13.f, Suit.Glow);
+		Text(FString(Suit.Name).ToUpper(), X + 98.f, SuitsY + 18.f, 19.f, White);
+		if (bWorn) { Text(TEXT("WORN"), X + CardW - 40.f, SuitsY + 21.f, 13.f, HudGold, true); }
+		WrappedText(Suit.Perk, X + 98.f, SuitsY + 44.f, 14.f, CardW - 116.f, Dim);
 	}
 
 	if (PC->GetCurrentHeroIndex() != AHeroPlayerController::FormBase)
 	{
-		Text(PC->GetCurrentHeroIndex()==AHeroPlayerController::FormMech ? TEXT("The selected powers will be available after leaving the mech (F).") : TEXT("You are transformed: these keys apply again once you change back (V)."), SlotsX, SlotsY + SlotH + 16.f, 15.f, HudGold);
+		Text(PC->GetCurrentHeroIndex()==AHeroPlayerController::FormMech ? TEXT("The selected powers will be available after leaving the mech (F).") : TEXT("You are transformed: these keys apply again once you change back (V)."), X0 + 700.f, SuitsY - 26.f, 14.f, HudGold);
 	}
 }
 

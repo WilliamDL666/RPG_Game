@@ -13,7 +13,8 @@ enum class EPowerEffect : uint8
 {
 	Pull, Dash, Bind, Cocoon, WebField, Contact, Disc, Beam, Quake, Gravity,
 	Clock, Blink, Growth, Landing, Lift, Flight,
-	Swipe, Strike, KineticTrail, KineticImpact, Charge, Implode
+	Swipe, Strike, KineticTrail, KineticImpact, Charge, Implode,
+	Bolt, Meteor, Blades, Aegis, Frost, SuitUp
 };
 
 /** Buffer storage is retained for the lifetime of an effect. The two sections
@@ -38,6 +39,9 @@ public:
 		USceneComponent* Endpoint = nullptr, FVector End = FVector::ZeroVector, float Size = 1.f,
 		UAnimSequence* ResidualPose = nullptr);
 	void Finish(float Seconds = .17f);
+	/** Seconds from a meteor appearing in the sky to it hitting the ground. */
+	static constexpr float MeteorFall = .62f;
+	void SetHue(const FLinearColor& Color) { AuraHue=Color; }
 	void TrackJoint(FName Joint) { ActiveJoint=Joint; }
 	virtual void Tick(float DeltaSeconds) override;
 private:
@@ -66,6 +70,8 @@ private:
 	void DrawEnergy(struct FPowerCanvas& Canvas);
 	void DrawForms(struct FPowerCanvas& Canvas);
 	void DrawMotion(struct FPowerCanvas& Canvas);
+	void DrawArcana(struct FPowerCanvas& Canvas);
 	void DrawStrike(struct FPowerCanvas& Canvas);
 	FName ActiveJoint;
+	FLinearColor AuraHue=FLinearColor(.21f,.87f,1.f);
 };

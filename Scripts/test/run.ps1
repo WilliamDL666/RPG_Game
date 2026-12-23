@@ -66,4 +66,6 @@ try {
 } finally {
   # Keep the exact process handle. Never terminate by name, or touch another editor.
   if (!$KeepOpen -and !$game.HasExited) { $game.Kill(); $game.WaitForExit() }
+  # Windows lists the finished process for a moment longer, which would make the next run refuse to start.
+  for ($i = 0; !$KeepOpen -and $i -lt 40 -and (Get-CimInstance Win32_Process -Filter "ProcessId=$($game.Id)"); ++$i) { Start-Sleep -Milliseconds 500 }
 }

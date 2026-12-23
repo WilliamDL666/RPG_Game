@@ -123,21 +123,6 @@ bool AHeroCharacter::UseSuit(const FString& Hero)
 	return bAll;
 }
 
-bool AHeroCharacter::UseArmor(const TCHAR* Path)
-{
-	ConstructorHelpers::FObjectFinder<USkeletalMesh> Plates(Path);
-	if (!Plates.Succeeded())
-	{
-		return false;
-	}
-	Armor = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Armor"));
-	Armor->SetupAttachment(GetMesh());
-	Armor->SetSkeletalMeshAsset(Plates.Object);
-	Armor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Armor->bReceivesDecals = false;
-	return true;
-}
-
 bool AHeroCharacter::UseToonModel(const FString& Hero)
 {
 	const FString MeshPath = FString::Printf(TEXT("/Game/Characters/Toon/SKM_Toon_%s"), *Hero);

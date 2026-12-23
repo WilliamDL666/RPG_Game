@@ -140,6 +140,9 @@ public:
 	/** Ability index bound to a key slot, or INDEX_NONE. */
 	int32 GetLoadoutAbility(int32 Slot) const;
 	void SetLoadout(const TArray<int32>& InLoadout);
+	/** Puts on a suit from HeroSuits::All() and applies its bonuses. bShow plays the assembly effect. */
+	void WearSuit(int32 Index, bool bShow);
+	int32 GetSuit() const { return SuitIndex; }
 	void PlayPose(UAnimSequence* Clip, bool bLoop);
 	void ResumeLocomotion();
 	void CameraKick(float Strength) { AddCameraShake(Strength); }
@@ -309,12 +312,16 @@ protected:
 
 	/**
 	 * Constructor-only: hard armour worn over the suit, a skeletal mesh on the mannequin skeleton that copies the
-	 * body's pose (/Game/Characters/Hero/SKM_HeroArmor, from blender_build_hero_armor.py + import_hero_armor.py).
+	 * body's pose. Loads every suit in HeroSuits::All() (blender_build_hero_armor.py + import_hero_armor.py).
 	 */
-	bool UseArmor(const TCHAR* Path);
+	bool UseArmor();
 
 	UPROPERTY(VisibleAnywhere, Category = "Hero|Suit")
 	TObjectPtr<USkeletalMeshComponent> Armor;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USkeletalMesh>> SuitMeshes;
+	int32 SuitIndex = 0;
 
 	/** Constructor-only: HUD portrait /Game/UI/Portraits/T_Portrait_<Hero> and icons /Game/UI/Icons/T_Icon_<Name>, one per ability. */
 	void SetUIArt(const FString& Hero, const TArray<FString>& IconNames);

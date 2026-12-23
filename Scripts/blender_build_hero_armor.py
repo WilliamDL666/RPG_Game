@@ -1,16 +1,19 @@
 """Builds Paragon's armour as a skinned mesh on the UE5 mannequin skeleton, worn over the painted suit.
 
-  blender.exe -b --python E:/RPG/Scripts/blender_build_hero_armor.py
+  HV_STYLE=<Paragon|Bulwark|Phantom|Solaris|Tempest|apex>  blender.exe -b --python E:/RPG/Scripts/blender_build_hero_armor.py
+
+The suits (colours, helmet faces, hard-surface parts) are described in suit_catalog.py.
 
 Every plate is cut from the mannequin's own surface: the faces of a body region are copied, pushed out along
 their normals and given thickness. So the plates fit the body exactly, and because they keep the body's skin
 weights they move with it (no gaps opening at the joints, nothing floating). Plates are split into segments by
 thin gaps for a manufactured look. Material slots: Armor_Navy, Armor_Silver, Armor_Black, Armor_Gold, Glow_Cyan.
 
-Writes SourceArt/Hero/SKM_HeroArmor.fbx (mannequin armature + armour mesh) and preview renders of the suited hero.
+Writes SourceArt/Hero/SKM_Suit_<Name>.fbx (mannequin armature + armour mesh) and preview renders of the suited hero.
 """
 import math
 import os
+import sys
 
 import bmesh
 import bpy
@@ -21,9 +24,13 @@ from mathutils.bvhtree import BVHTree
 MANNY = "E:/RPG/SourceArt/Toon/SKM_Manny.fbx"
 SUITS = "E:/RPG/SourceArt/Suits"
 # HV_STYLE=apex builds the APEX robots' shell instead (SourceArt/Apex/SKM_ApexArmor.fbx): full coverage, one red eye slit.
-STYLE = os.environ.get("HV_STYLE", "hero")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import suit_catalog as catalog
+
+STYLE = os.environ.get("HV_STYLE", "Paragon")
+SUIT = catalog.SUITS.get(STYLE)
 OUT = "E:/RPG/SourceArt/Apex" if STYLE == "apex" else "E:/RPG/SourceArt/Hero"
-MESH_NAME = "SKM_ApexArmor" if STYLE == "apex" else "SKM_HeroArmor"
+MESH_NAME = "SKM_ApexArmor" if STYLE == "apex" else SUIT["mesh"]
 os.makedirs(OUT, exist_ok=True)
 
 MATERIALS = {
@@ -37,6 +44,12 @@ MATERIALS = {
     "Armor_Dark": ((0.015, 0.016, 0.02), 0.7, 0.4, 0.0),
     "Glow_Red": ((1.0, 0.08, 0.03), 0.0, 0.3, 12.0),
 }
+
+if SUIT:
+    MATERIALS = {}
+    for role in catalog.ROLES:
+        look = SUIT[role]
+        MATERIALS[catalog.SLOT[role]] = (look[0], 0.0, 0.3, 12.0) if role == "glow" else (look[0], look[1], look[2], 0.0)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -113,14 +126,18 @@ def region_rules():
     rules = []
 
     def add(name, material, offset, thickness, test, gap=None):
-        rules.append(dict(name=name, material=material, offset=offset, thickness=thickness, test=test, gap=gap))
+        # Lit parts ride on top of the plate under them, so everything grows by the same amount.
+        rules.append(dict(name=name, material=catalog.SLOT[SUIT["helmet"] if name == "Helmet" else catalog.PLATE[material]], offset=offset * (0.55 + 0.45 * SUIT["bulk"]),
+                          thickness=thickness if "Glow" in material else thickness * SUIT["bulk"], test=test, gap=gap))
 
     def face_z(c):
         return c.z - head_c.z
 
     # One shell over the whole head (covering the painted face), a wide visor at eye level on top of it, and a
     # silver faceplate below the visor.
-    is_visor = lambda c, n, f: "head" in f and n.y < -0.3 and -4.6 < face_z(c) < -0.8 and abs(c.x) < 7.5
+    if STYLE != "Paragon":  # the painted blue suit would clash: cover it with a dark undersuit
+        rules.append(dict(name="Under", material=catalog.SLOT["under"], offset=0.12, thickness=0.2, test=lambda c, n, f: "head" not in f, gap=None))
+    is_visor = lambda c, n, f: "head" in f and catalog.visor(STYLE, face_z(c), c, n)
     add("Helmet", "Armor_Black", 1.2, 0.9, lambda c, n, f: "head" in f or ("neck" in f and c.z > P["head"].z - 3))
     add("Visor", "Glow_Cyan", 2.2, 0.5, is_visor)
     add("Jaw", "Armor_Silver", 2.2, 0.9, lambda c, n, f: "head" in f and n.y < -0.45 and -10.5 < face_z(c) < -5.2 and abs(c.x) < 5.0)
@@ -130,7 +147,8 @@ def region_rules():
     add("Chest", "Armor_Navy", 1.0, 1.0, lambda c, n, f: f in ("spine_04", "spine_05") and n.y < -0.15 and c.z < chest_top and c.z > P["spine_04"].z - 2,
         gap=("z", P["spine_04"].z + 9, 0.7))
     add("Back", "Armor_Navy", 1.0, 1.0, lambda c, n, f: f in ("spine_04", "spine_05") and n.y > 0.25 and c.z > P["spine_04"].z - 4)
-    add("Emblem", "Glow_Cyan", 2.2, 0.3, lambda c, n, f: f in ("spine_04", "spine_05") and n.y < -0.5 and abs(c.x) / 3.6 + abs(c.z - (P["spine_05"].z - 4)) / 5.0 < 1.0)
+    if STYLE == "Paragon":
+        add("Emblem", "Glow_Cyan", 2.2, 0.3, lambda c, n, f: f in ("spine_04", "spine_05") and n.y < -0.5 and abs(c.x) / 3.6 + abs(c.z - (P["spine_05"].z - 4)) / 5.0 < 1.0)
     add("Abs", "Armor_Black", 0.8, 0.8, lambda c, n, f: f in ("spine_01", "spine_02", "spine_03") and n.y < -0.55 and abs(c.x) < 9.5,
         gap=("z", 0.0, 0.6, 4.6))
     add("Belt", "Armor_Silver", 0.9, 0.9, lambda c, n, f: f in ("pelvis", "spine_01") and P["pelvis"].z + 1 < c.z < P["pelvis"].z + 6)
@@ -152,6 +170,9 @@ def region_rules():
             gap=("along", (hip, knee), 0.5, 0.02))
         add("ThighSide" + s, "Armor_Silver", 1.8, 0.9, lambda c, n, f, s=s, hip=hip, knee=knee, out=out: f == "thigh" + s
             and 0.1 < along(c, hip, knee) < 0.75 and n.x * out > 0.55)
+        add("ThighBack" + s, "Armor_Navy", 0.9, 0.9, lambda c, n, f, s=s, hip=hip, knee=knee: f == "thigh" + s and 0.3 < along(c, hip, knee) < 0.8 and n.y > 0.35,
+            gap=("along", (hip, knee), 0.58, 0.02))
+        add("CalfBack" + s, "Armor_Silver", 1.0, 0.9, lambda c, n, f, s=s, knee=knee, ankle=ankle: f == "calf" + s and 0.12 < along(c, knee, ankle) < 0.68 and n.y > 0.35)
         add("Knee" + s, "Armor_Silver", 1.7, 1.2, lambda c, n, f, s=s, knee=knee: f in ("thigh" + s, "calf" + s) and (c - knee).length < 8.5 and n.y < -0.25)
         add("Shin" + s, "Armor_Navy", 1.0, 1.0, lambda c, n, f, s=s, knee=knee, ankle=ankle: f == "calf" + s and 0.18 < along(c, knee, ankle) < 0.82 and n.y < 0.0,
             gap=("along", (knee, ankle), 0.5, 0.02))
@@ -255,7 +276,9 @@ for rule in (apex_rules() if STYLE == "apex" else region_rules()):
     for _ in range(2):
         near |= {g for f in near for v in f.verts for g in v.link_faces}
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in near], context="FACES")
-    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=3 if rule["name"].split("_")[0] in FINE else 1, use_grid_fill=True)
+    whole = rule["name"] == "Under"  # covers everything: no outline worth refining
+    if not whole:
+        bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=3 if rule["name"].split("_")[0] in FINE else 1, use_grid_fill=True)
     bmesh.ops.triangulate(bm, faces=list(bm.faces))
     bm.normal_update()
     keep_set = wanted()
@@ -276,7 +299,7 @@ for rule in (apex_rules() if STYLE == "apex" else region_rules()):
         front = {e.other_vert(v) for v in front for e in v.link_edges} - set(ring_of) - band
         band |= front
     around = {v: [e.other_vert(v) for e in v.link_edges] for v in band}
-    for step in range(24 if rule["name"].split("_")[0] in FINE else 45):
+    for step in range(0 if whole else 24 if rule["name"].split("_")[0] in FINE else 45):
         moves = {v: (r[0].co + r[1].co) * 0.5 if len(r) == 2 else sum((e.co for e in r), Vector()) / len(r) for v, r in ring_of.items()}
         moves.update({v: sum((o.co for o in near_v), Vector()) / len(near_v) for v, near_v in around.items()})
         for v, target in moves.items():
@@ -362,6 +385,106 @@ if STYLE == "apex" and os.environ.get("HV_CHUNKS"):
         bpy.data.objects.remove(ob, do_unlink=True)
     raise SystemExit
 
+
+# ---------------------------------------------------------------- Hard-surface parts, each fixed to one bone
+class Kit:
+    """Bevelled closed solids. Points are rest-pose centimetres."""
+
+    def __init__(self):
+        self.objects = []
+
+    def solid(self, role, bone, verts, faces, bevel):
+        bm = bmesh.new()
+        vs = [bm.verts.new(v) for v in verts]
+        for f in faces:
+            bm.faces.new([vs[i] for i in f])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if bevel:
+            edges = [e for e in bm.edges if e.calc_face_angle(0) > 0.45]
+            bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=2, affect="EDGES", clamp_overlap=True)
+        if bm.calc_volume(signed=True) < 0:
+            bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+        bm.transform(world.inverted())
+        data = bpy.data.meshes.new("part")
+        bm.to_mesh(data)
+        bm.free()
+        data.materials.append(materials[catalog.SLOT[role]])
+        ob = bpy.data.objects.new("part", data)
+        scene.collection.objects.link(ob)
+        ob.matrix_world = body.matrix_world
+        ob.vertex_groups.new(name=bone).add(range(len(data.vertices)), 1.0, "REPLACE")
+        self.objects.append(ob)
+
+    def loft(self, role, bone, rings, bevel=0.3):
+        n, h = len(rings[0]), len(rings) - 1
+        faces = [list(range(n))[::-1], list(range(h * n, (h + 1) * n))]
+        faces += [[j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i] for j in range(h) for i in range(n)]
+        self.solid(role, bone, [v for ring in rings for v in ring], faces, bevel)
+
+    def oct(self, c, w, d, x=Vector((1, 0, 0)), y=Vector((0, 1, 0)), cut=0.32):
+        k = 1 - cut
+        return [Vector(c) + x * (w * 0.5 * a) + y * (d * 0.5 * b)
+                for a, b in ((-k, -1), (k, -1), (1, -k), (1, k), (k, 1), (-k, 1), (-1, k), (-1, -k))]
+
+    def slab(self, role, bone, outline, depth, bevel=0.25):
+        self.loft(role, bone, [[Vector(v) for v in outline], [Vector(v) + Vector(depth) for v in outline]], bevel)
+
+    def block(self, role, bone, c, size, bevel=0.25):
+        c, (w, d, h) = Vector(c), size
+        self.loft(role, bone, [self.oct(c + Vector((0, 0, z)), w, d, cut=0.12) for z in (-h / 2, h / 2)], bevel)
+
+    @staticmethod
+    def frame(axis):
+        z = Vector(axis).normalized()
+        x = z.cross(Vector((0, 0, 1)) if abs(z.z) < 0.9 else Vector((0, 1, 0))).normalized()
+        return x, z.cross(x), z
+
+    def tube(self, role, bone, a, b, r0, r1, seg=16):
+        a, b = Vector(a), Vector(b)
+        x, y, _ = self.frame(b - a)
+        self.loft(role, bone, [[c + (x * math.cos(2 * math.pi * i / seg) + y * math.sin(2 * math.pi * i / seg)) * r for i in range(seg)]
+                               for c, r in ((a, r0), (b, r1))], 0.12)
+
+    def ball(self, role, bone, c, r, seg=16):
+        c = Vector(c)
+        self.loft(role, bone, [[c + Vector((math.cos(2 * math.pi * i / seg) * math.sin(t), math.sin(2 * math.pi * i / seg) * math.sin(t), -math.cos(t))) * r
+                                for i in range(seg)] for t in (0.2, 0.6, 1.0, 1.4, 1.75, 2.1, 2.5, 2.94)], 0)
+
+    def ring(self, role, bone, c, axis, radius, thick, seg=28):
+        c = Vector(c)
+        x, y, z = self.frame(axis)
+        verts, faces = [], []
+        for i in range(seg):
+            out = x * math.cos(2 * math.pi * i / seg) + y * math.sin(2 * math.pi * i / seg)
+            for k in range(6):
+                t = 2 * math.pi * k / 6
+                verts.append(c + out * (radius + math.cos(t) * thick) + z * (math.sin(t) * thick))
+            faces += [[i * 6 + k, i * 6 + (k + 1) % 6, ((i + 1) % seg) * 6 + (k + 1) % 6, ((i + 1) % seg) * 6 + k] for k in range(6)]
+        self.solid(role, bone, verts, faces, 0)
+
+    def along(self, role, bone, a, b, stations, bevel):
+        """Octagonal sleeve round a limb: (fraction along it, width, depth) per station."""
+        a, b = Vector(a), Vector(b)
+        x, y, _ = self.frame(b - a)
+        self.loft(role, bone, [self.oct(a.lerp(b, t), w, d, x, y) for t, w, d in stations], bevel)
+
+    def fin(self, role, bone, a, b, out, start, end, lift, height, width, sweep):
+        """A blade standing off a limb. sweep leans its tip back (negative) or forward, in blade heights."""
+        a, b = Vector(a), Vector(b)
+        z = (b - a).normalized()
+        o = Vector(out)
+        o = (o - z * o.dot(z)).normalized()
+        side = z.cross(o) * width
+        p0, p1 = a.lerp(b, start), a.lerp(b, end)
+        lean = z * (sweep * height)
+        outline = [p0 + o * lift, p1 + o * lift, p1 + o * (lift + height * 0.45) + lean * 0.3, p0.lerp(p1, 0.35) + o * (lift + height) + lean]
+        self.loft(role, bone, [[v - side * 0.5 for v in outline], [v + side * 0.5 for v in outline]], min(0.2, width * 0.2))
+
+
+kit = Kit()
+if SUIT:
+    catalog.build_parts(STYLE, kit, P)
+
 # ---------------------------------------------------------------- Join, bind, export
 bpy.ops.object.select_all(action="DESELECT")
 for ob in parts:
@@ -373,12 +496,19 @@ armor.name = armor.data.name = MESH_NAME
 armor.parent = arm
 armor.matrix_parent_inverse = arm.matrix_world.inverted()
 # Robots come many at a time: thin the shell out (the plates are smooth, so they keep their shape).
-ratio = float(os.environ.get("HV_DECIMATE", "0.09" if STYLE == "apex" else "0.35"))
+ratio = float(os.environ.get("HV_DECIMATE", "0.09" if STYLE == "apex" else "0.14"))
 if ratio < 1.0:
     dec = armor.modifiers.new("Decimate", "DECIMATE")
     dec.ratio = ratio
     bpy.context.view_layer.objects.active = armor
     bpy.ops.object.modifier_apply(modifier=dec.name)
+if kit.objects:
+    # The hardware joins after the thinning, so its edges stay crisp.
+    bpy.ops.object.select_all(action="DESELECT")
+    for ob in kit.objects + [armor]:
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active = armor
+    bpy.ops.object.join()
 armor.modifiers.new("Armature", "ARMATURE").object = arm
 # Weld the duplicated rim verts so the shading is smooth across each plate edge.
 print("HeroVerse: armour %d faces, slots %s" % (len(armor.data.polygons), [m.name for m in armor.data.materials]))
@@ -443,12 +573,14 @@ def shoot(name, yaw, dist=420, height=110, at=target, lens=60):
         r = math.radians(yaw + ly)
         L.location = Vector((math.sin(r) * 330, -math.cos(r) * 330, lz))
         aim(L, target)
-    scene.render.filepath = os.path.join(OUT, "Preview_%s.png" % name)
+    scene.render.filepath = os.path.join(OUT, "Preview_%s_%s.png" % (STYLE, name))
     bpy.ops.render.render(write_still=True)
 
 
-shoot("front", 0)
-shoot("three_quarter", 35)
-shoot("back", 180)
-shoot("head", 25, dist=120, height=165, at=Vector((0, 0, 158)), lens=70)
+views = os.environ.get("HV_VIEWS", "front,three_quarter,back,head").split(",")  # HV_VIEWS=back renders just that one
+for name, args in {"front": (0,), "three_quarter": (35,), "back": (180,)}.items():
+    if name in views:
+        shoot(name, *args)
+if "head" in views:
+    shoot("head", 25, dist=120, height=165, at=Vector((0, 0, 158)), lens=70)
 print("HeroVerse: previews in " + OUT)

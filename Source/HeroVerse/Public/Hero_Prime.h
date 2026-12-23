@@ -25,7 +25,8 @@ public:
 	{
 		WebPull, WebDash, WebBind, WebBurst,
 		TimeStop, TitanForm, MechArmor, EnergyDisc, Shockwave, Blink, Repulsor,
-		Telekinesis, FreeFlight, GravityWell, PowerCount
+		Telekinesis, FreeFlight, GravityWell,
+		LightningChain, MeteorFall, BladeOrbit, Aegis, FrostNova, PowerCount
 	};
 
 	virtual void Tick(float DeltaSeconds) override;
@@ -81,6 +82,21 @@ private:
 	void ToggleFlight();
 	void TickPowers(float DeltaSeconds);
 	void TickWell(float DeltaSeconds);
+
+	// Hero_Arcana.cpp
+	void CastChain();
+	void CastMeteors();
+	void CastFrost();
+	void StartBlades();
+	void StartAegis();
+	void TickArcana(float DeltaSeconds);
+	void EndArcana();
+	TWeakObjectPtr<APowerEffect> BladeAura;
+	TWeakObjectPtr<APowerEffect> AegisAura;
+	float BladesRemaining = 0.f;
+	float BladeTick = 0.f;
+	float AegisRemaining = 0.f;
+	float AegisTick = 0.f;
 
 	void LoadStrikes();
 	void StartStrike(int32 Move);

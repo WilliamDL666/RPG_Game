@@ -12,7 +12,7 @@ asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
 eal = unreal.EditorAssetLibrary
 
 count = 0
-for path in sorted(glob.glob(os.path.join(SRC, "T_*.png"))):
+for path in sorted(glob.glob(os.path.join(SRC, os.environ.get("HV_ONLY", "T_*") + ".png"))):
     name = os.path.splitext(os.path.basename(path))[0]
     folder = "/Game/UI/Portraits" if name.startswith("T_Portrait_") else "/Game/UI/Skin" if name.startswith("T_Skin_") else "/Game/UI/Icons"
     task = unreal.AssetImportTask()

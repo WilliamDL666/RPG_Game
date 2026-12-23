@@ -27,7 +27,8 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 | Shift + 鼠标左键 | 主角在地面以升拳起手。命中后，在升拳动作结束前再按左键追击 |
 | 鼠标右键 | 移动能力：人形为蛛丝摆荡 / 机甲为开关飞行 / 巨人为蓄力大跳 |
 | Q / E / R / T | 当前绑定的 4 个能力 |
-| Tab | 能力菜单：点击能力再点击按键，或鼠标指着能力直接按 Q/E/R/T |
+| B | 换上下一套战甲（典范 / 壁垒 / 夜影 / 曜日 / 风暴，加成各不相同） |
+| Tab | 能力与战甲菜单：点击能力再点击按键，或鼠标指着能力直接按 Q/E/R/T |
 | F | 靠近已落地的机甲登机。在人形机甲着地后下机 |
 | G | 驾驶时在人形机甲与垂直起降战机之间变形 |
 | V | 从巨人恢复人形。驾驶时兼容 F 的下机操作 |
@@ -94,7 +95,7 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 - `CombatCharacter`：英雄和敌人共用的战斗基类，负责生命、防御、硬直、击退、无敌帧和打击停顿。
 - `HeroCombat`：范围攻击、射线攻击、找敌人，以及伤害数字和连击数（`UCombatFeed`）。
 - `HeroCharacter`：英雄基类：镜头、移动、连招、闪避、能力池（`Abilities`）与按键绑定（`Loadout`）、变身过场。
-- `Hero_Prime`：主角和 14 个能力，新增能力与施法效果在 `HeroPowers.cpp`。`Hero_Swinger`：它继承的蛛丝移动。`Hero_Flyer`：巨型机甲。`Hero_Brute`：巨人。
+- `Hero_Prime`：主角和 19 个能力，施法效果在 `HeroPowers.cpp`，雷链、陨星、光刃、护罩、冰霜在 `Hero_Arcana.cpp`（特效 `PowerArcana.cpp`）。`HeroSuits`：五套战甲的加成与换装，外形和配色在 `Scripts/suit_catalog.py`。`Hero_Swinger`：它继承的蛛丝移动。`Hero_Flyer`：巨型机甲。`Hero_Brute`：巨人。
   `Hero_Agile` 和 `HeroShield`：旧的盾牌英雄，现在只用它的盾牌做能量飞盘。
 - `TimeStop`：时间暂停（`UTimeStop` 世界子系统）。`HeroLocale`：中英文词表，HUD 的 `Text()` 统一过一遍。
 - `EnemyCharacter`：APEX 机器人。`CivilianCharacter`：行人。
@@ -157,7 +158,7 @@ python E:/RPG/Scripts/make_ui_textures.py
 
 ## 主角装甲
 `Scripts/blender_build_hero_armor.py` 从人偶身体表面按区域裁出装甲板（头盔、面罩、面甲、胸甲、背甲、腹甲、肩甲、护臂、腰带、腿甲、护膝、护胫、战靴、发光徽记和灯条），外推加厚并保留原蒙皮权重，所以贴身且随动作变形不露缝。
-`Scripts/import_hero_armor.py` 导入为 `/Game/Characters/Hero/SKM_HeroArmor`（共用 SK_Mannequin），`AHeroCharacter::UseArmor()` 作为跟随身体姿势的子网格穿在战衣外面，主角和巨人形态都用。
+`Scripts/import_hero_armor.py` 导入为 `/Game/Characters/Hero/SKM_Suit_<名字>`（共用 SK_Mannequin），`AHeroCharacter::UseArmor()` 作为跟随身体姿势的子网格穿在战衣外面，主角和巨人形态都用。
 
 ## 旧城市（NYC_HeroCity，已弃用）
 - 来源：1950s NYC Environment Megapack（Content/NYC1950），由 `Scripts/make_nyc_map.py` 复制 NYC_Level_WC 生成，替换为单一太阳 + 天空大气 + 实时天光 + 云 + 薄雾 + 卡通调色。

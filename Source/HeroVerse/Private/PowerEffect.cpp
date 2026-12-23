@@ -77,7 +77,7 @@ APowerEffect* APowerEffect::Play(EPowerEffect Kind,AActor* Caster,FVector Center
 void APowerEffect::Setup(UAnimSequence* Pose)
 {
 	FadeTime=FMath::Min(.24f,Lifetime*.36f);
-	if(Mode==EPowerEffect::Gravity)
+	if(Mode==EPowerEffect::Gravity || Mode==EPowerEffect::Meteor)
 	{
 		Core=NewObject<UStaticMeshComponent>(this);
 		Core->SetupAttachment(Surface);
@@ -85,7 +85,8 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 		Core->SetCanEverAffectNavigation(false);
 		Core->SetCastShadow(false);
 		Core->SetStaticMesh(HeroVisuals::Sphere());
-		Core->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Vanguard/Effects/M_Singularity.M_Singularity")));
+		Core->SetMaterial(0,Mode==EPowerEffect::Meteor ? HeroVisuals::MakeSolid(this,FLinearColor(.02f,.014f,.012f),0.f,.95f)
+			: LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Vanguard/Effects/M_Singularity.M_Singularity")));
 		Core->SetRelativeScale3D(FVector(.001));
 		Core->RegisterComponent();
 	}
@@ -144,7 +145,8 @@ void APowerEffect::Tick(float Dt)
 	else if(Mode<=EPowerEffect::Gravity) {DrawEnergy(C);}
 	else if(Mode<=EPowerEffect::Landing) {DrawForms(C);}
 	else if(Mode<=EPowerEffect::Flight) {DrawMotion(C);}
-	else {DrawStrike(C);}
+	else if(Mode<=EPowerEffect::Implode) {DrawStrike(C);}
+	else {DrawArcana(C);}
 	Lines.Flush(Surface,0);
 	Particles.Flush(Surface,1);
 	Gas.Flush(Surface,2);

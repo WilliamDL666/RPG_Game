@@ -17,6 +17,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "HeroVisuals.h"
 #include "HeroHUD.h"
+#include "HeroSuits.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HeroLocale.h"
@@ -109,6 +110,7 @@ void AHeroPlayerController::OnPossess(APawn* InPawn)
 				LoadLoadout();
 				CastChecked<AHeroCharacter>(InPawn)->SetLoadout(Loadout);
 			}
+			CastChecked<AHeroCharacter>(InPawn)->WearSuit(SuitIndex, false);
 		}
 	}
 }
@@ -271,6 +273,11 @@ void AHeroPlayerController::LoadLoadout()
 	{
 		Saved.ParseIntoArray(Parts, TEXT(","));
 	}
+	if (!FParse::Value(FCommandLine::Get(), TEXT("Suit="), SuitIndex))
+	{
+		GConfig->GetInt(TEXT("HeroVerse"), TEXT("Suit"), SuitIndex, GGameUserSettingsIni);
+	}
+	SuitIndex = FMath::Clamp(SuitIndex, 0, HeroSuits::All().Num() - 1);
 	for (int32 i = 0; i < 4 && i < Parts.Num() && Base; ++i)
 	{
 		const int32 Index = FCString::Atoi(*Parts[i]);
@@ -307,6 +314,21 @@ void AHeroPlayerController::AssignPower(int32 Slot, int32 AbilityIndex)
 	{
 		Hero->SetLoadout(Loadout);
 	}
+}
+
+void AHeroPlayerController::ChooseSuit(int32 Index)
+{
+	if (InTransfer()) { return; }
+	const int32 Count = HeroSuits::All().Num();
+	Index = Index < 0 ? (SuitIndex + 1) % Count : FMath::Min(Index, Count - 1);
+	if (Index == SuitIndex) { return; }
+	SuitIndex = Index;
+	if (!bTestClock)
+	{
+		GConfig->SetInt(TEXT("HeroVerse"), TEXT("Suit"), SuitIndex, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	if (AHeroCharacter* Hero = GetHero()) { Hero->WearSuit(SuitIndex, true); }
 }
 
 void AHeroPlayerController::TogglePowerMenu()
@@ -735,6 +757,9 @@ void AHeroPlayerController::CreateInputAssets()
 	MapKey(MappingContext, SprintAction, EKeys::LeftShift);
 	MapKey(MappingContext, AbilityAction, EKeys::RightMouseButton);
 	MapKey(MappingContext, DescendAction, EKeys::LeftControl);
+	SuitAction = MakeAction(this, TEXT("IA_Suit"), EInputActionValueType::Boolean);
+	MapKey(MappingContext, SuitAction, EKeys::B);
+	MapKey(MappingContext, SuitAction, EKeys::Gamepad_DPad_Up);
 	MapKey(MappingContext, MenuAction, EKeys::Tab);
 	BoardAction = MakeAction(this, TEXT("IA_Board"), EInputActionValueType::Boolean);
 	ConvertAction = MakeAction(this, TEXT("IA_Convert"), EInputActionValueType::Boolean);
@@ -805,6 +830,7 @@ void AHeroPlayerController::SetupInputComponent()
 	Input->BindAction(DescendAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnDescendStarted);
 	Input->BindAction(DescendAction, ETriggerEvent::Completed, this, &AHeroPlayerController::OnDescendCompleted);
 	Input->BindAction(RevertAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnRevert);
+	Input->BindAction(SuitAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnSuit);
 	Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnMenu);
 	Input->BindAction(LanguageAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnLanguage);
 	Input->BindAction(TimeAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnTimeSkip);
@@ -894,6 +920,11 @@ void AHeroPlayerController::OnAttack()
 		if (const AHeroHUD* HUD = Cast<AHeroHUD>(GetHUD()))
 		{
 			HUD->GetMenuHover(Card, Slot);
+		}
+		if (const AHeroHUD* HUD = Cast<AHeroHUD>(GetHUD()); HUD && HUD->GetMenuHoverSuit() != INDEX_NONE)
+		{
+			ChooseSuit(HUD->GetMenuHoverSuit());
+			return;
 		}
 		if (Card != INDEX_NONE)
 		{

@@ -52,10 +52,12 @@ private:
 	// What the cursor is over in the power menu, refreshed every frame it is drawn.
 	int32 MenuHoverCard = INDEX_NONE;
 	int32 MenuHoverSlot = INDEX_NONE;
+	int32 MenuHoverSuit = INDEX_NONE;
 
 public:
 	/** Power card and key slot under the cursor in the power menu (INDEX_NONE when neither). */
 	void GetMenuHover(int32& OutCard, int32& OutSlot) const { OutCard = MenuHoverCard; OutSlot = MenuHoverSlot; }
+	int32 GetMenuHoverSuit() const { return MenuHoverSuit; }
 
 private:
 

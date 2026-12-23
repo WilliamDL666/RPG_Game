@@ -73,6 +73,11 @@ public:
 	bool IsPowerMenuOpen() const { return bMenuOpen; }
 	void TogglePowerMenu();
 	/** Power picked in the menu, waiting for a key to be bound to (INDEX_NONE = none). */
+	int32 GetSuit() const { return SuitIndex; }
+	void ChooseSuit(int32 Index);
+	/** Next suit (B). */
+	UFUNCTION(Exec)
+	void HvSuit(int32 Index = -1) { ChooseSuit(Index); }
 	int32 GetMenuSelection() const { return MenuSelection; }
 	/** Base-form power index on each of Q/E/R/T. */
 	const TArray<int32>& GetLoadout() const { return Loadout; }
@@ -196,6 +201,9 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> AbilityAction;
 	UPROPERTY() TObjectPtr<UInputAction> DescendAction;
 	UPROPERTY() TObjectPtr<UInputAction> RevertAction;
+	UPROPERTY() TObjectPtr<UInputAction> SuitAction;
+	void OnSuit() { ChooseSuit(-1); }
+	int32 SuitIndex = 0;
 	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
 	UPROPERTY() TObjectPtr<UInputAction> LanguageAction;
 	UPROPERTY() TObjectPtr<UInputAction> TimeAction;

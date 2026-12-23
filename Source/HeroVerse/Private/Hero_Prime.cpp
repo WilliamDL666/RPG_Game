@@ -18,7 +18,7 @@ AHero_Prime::AHero_Prime()
 	MaxHealth = 150.f;
 	Defense = 10.f;
 	UseSuit(TEXT("Paragon"));
-	UseArmor(TEXT("/Game/Characters/Hero/SKM_HeroArmor"));
+	UseArmor();
 	LoadStrikes();
 
 	// The four web powers come from the base class; describe them for the menu.
@@ -66,9 +66,21 @@ AHero_Prime::AHero_Prime()
 		TEXT("Toggle flight. Space rises, Ctrl descends, Shift boosts."), .4f, 0.f);
 	AddPower(NSLOCTEXT("Heroes","GravityWell","Gravity Well"), TEXT("WELL"), TEXT("MIND"),
 		TEXT("Pull enemies and loose objects together for three seconds."), 9.f, 28.f);
+	AddPower(NSLOCTEXT("Heroes","LightningChain","Lightning Chain"), TEXT("ZAP"), TEXT("ELEMENT"),
+		TEXT("Lightning leaps from your hand through up to six enemies."), 5.f, 24.f);
+	AddPower(NSLOCTEXT("Heroes","MeteorFall","Meteor Fall"), TEXT("MET"), TEXT("ELEMENT"),
+		TEXT("Call eight meteors down where you aim."), 13.f, 45.f);
+	AddPower(NSLOCTEXT("Heroes","BladeOrbit","Blade Orbit"), TEXT("BLD"), TEXT("ENERGY"),
+		TEXT("Seven blades of light circle you for 7 seconds, cutting whoever comes close."), 12.f, 30.f);
+	AddPower(NSLOCTEXT("Heroes","Aegis","Aegis"), TEXT("DOM"), TEXT("ENERGY"),
+		TEXT("Nothing can hurt you for 5 seconds, and enemies are thrown off the dome."), 15.f, 30.f);
+	AddPower(NSLOCTEXT("Heroes","FrostNova","Frost Nova"), TEXT("ICE"), TEXT("ELEMENT"),
+		TEXT("Ice bursts out around you and freezes enemies for 3 seconds."), 9.f, 28.f);
+	// The later powers borrow the closest existing casting motion.
 	const TCHAR* Keys[] = {TEXT("WebPull"),TEXT("WebDash"),TEXT("WebBind"),TEXT("WebBurst"),
 		TEXT("TimeStop"),TEXT("TitanForm"),TEXT("MechArmor"),TEXT("EnergyDisc"),TEXT("Shockwave"),TEXT("Blink"),
-		TEXT("Repulsor"),TEXT("Telekinesis"),TEXT("FreeFlight"),TEXT("GravityWell")};
+		TEXT("Repulsor"),TEXT("Telekinesis"),TEXT("FreeFlight"),TEXT("GravityWell"),
+		TEXT("Repulsor"),TEXT("GravityWell"),TEXT("EnergyDisc"),TEXT("Shockwave"),TEXT("Shockwave")};
 	static_assert(UE_ARRAY_COUNT(Keys) == PowerCount);
 	for (const TCHAR* Key : Keys)
 	{
@@ -77,7 +89,9 @@ AHero_Prime::AHero_Prime()
 		Casts.Add(Motion.Object);
 	}
 	SetUIArt(TEXT("Paragon"), { TEXT("WebPull"), TEXT("WebDash"), TEXT("WebBind"), TEXT("WebBurst"),
-		TEXT("TimeStop"), TEXT("TitanForm"), TEXT("MechArmor"), TEXT("ShieldThrow"), TEXT("Shockwave"), TEXT("Blink"), TEXT("Repulsor") });
+		TEXT("TimeStop"), TEXT("TitanForm"), TEXT("MechArmor"), TEXT("ShieldThrow"), TEXT("Shockwave"), TEXT("Blink"), TEXT("Repulsor"),
+		TEXT("Telekinesis"), TEXT("FreeFlight"), TEXT("GravityWell"),
+		TEXT("LightningChain"), TEXT("MeteorFall"), TEXT("BladeOrbit"), TEXT("Aegis"), TEXT("FrostNova") });
 
 	// Out of the box: one of each flavour.
 	Loadout = { WebPull, TimeStop, TitanForm, MechArmor };
@@ -99,6 +113,7 @@ void AHero_Prime::BeginPlay()
 
 void AHero_Prime::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	EndArcana();
 	DropLift(false);
 	StopThrown();
 	if (Disc)
@@ -200,6 +215,9 @@ bool AHero_Prime::ExecutePower(int32 Slot)
 	case EnergyDisc:
 	case Shockwave:
 	case Repulsor:
+	case LightningChain:
+	case MeteorFall:
+	case FrostNova:
 	{
 		if (Slot==EnergyDisc && (!Disc || !Disc->IsHeld())) { return false; }
 		SetActorRotation(FRotator(0,GetControlRotation().Yaw,0));
@@ -208,6 +226,14 @@ bool AHero_Prime::ExecutePower(int32 Slot)
 		World->GetTimerManager().SetTimer(Release,FTimerDelegate::CreateUObject(this,&AHero_Prime::ReleaseCast,Slot),.19f,false);
 		return true;
 	}
+
+	case BladeOrbit:
+		StartBlades();
+		return true;
+
+	case Aegis:
+		StartAegis();
+		return true;
 
 	case Blink:
 	{
@@ -255,6 +281,10 @@ void AHero_Prime::ReleaseCast(int32 Slot)
 		Disc->Throw(Aim - Origin, Targets, 18.f * AttackPower);
 		break;
 	}
+
+	case LightningChain: CastChain(); break;
+	case MeteorFall: CastMeteors(); break;
+	case FrostNova: CastFrost(); break;
 
 	case Shockwave:
 	{

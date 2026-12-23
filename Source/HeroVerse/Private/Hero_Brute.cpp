@@ -32,7 +32,7 @@ AHero_Brute::AHero_Brute()
 	GetCapsuleComponent()->SetCapsuleRadius(48.f);
 	GetMesh()->SetRelativeScale3D(FVector(1.12f, 1.12f, 1.f));
 	UseSuit(TEXT("Paragon")); // the same hero, grown: no change of skin
-	UseArmor(TEXT("/Game/Characters/Hero/SKM_HeroArmor"));
+	UseArmor();
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->JumpZVelocity = 1100.f;
@@ -103,8 +103,8 @@ bool AHero_Brute::PerformAbility(int32 Slot)
 	{
 		// Rage mode: harder hits, tougher hide, faster feet for 8 seconds.
 		RageModeUntil = World->GetTimeSeconds() + 8.f;
-		AttackPower = 2.1f;
-		Defense = 60.f;
+		AttackPower *= 1.5f;
+		Defense += 20.f;
 		ApplySpeed();
 		DoSlamImpact();
 		return true;
@@ -198,8 +198,7 @@ void AHero_Brute::Tick(float DeltaSeconds)
 	if (RageModeUntil > 0.f && Now >= RageModeUntil)
 	{
 		RageModeUntil = 0.f;
-		AttackPower = 1.4f;
-		Defense = 40.f;
+		WearSuit(GetSuit(), false); // back to normal strength
 		ApplySpeed();
 	}
 }
