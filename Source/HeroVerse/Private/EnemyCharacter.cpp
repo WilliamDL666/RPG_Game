@@ -424,6 +424,7 @@ void AEnemyCharacter::OnDied(AActor* Killer)
 {
 	State = EEnemyState::Dead;
 	StateTime = 0.f;
+	FuseScale = FMath::FRandRange(0.75f, 1.7f);
 	if (UCombatFeed* Feed = GetWorld()->GetSubsystem<UCombatFeed>())
 	{
 		++Feed->EnemiesDefeated;
@@ -452,7 +453,7 @@ void AEnemyCharacter::TickOverload(float DeltaSeconds)
 		return;
 	}
 	StateTime += DeltaSeconds;
-	const float Fuse = Kind == EEnemyKind::Heavy ? 1.1f : 0.7f;
+	const float Fuse = (Kind == EEnemyKind::Heavy ? 1.1f : 0.7f) * FuseScale;
 	const float Alpha = FMath::Clamp(StateTime / Fuse, 0.f, 1.f);
 	if (Shell)
 	{

@@ -13,11 +13,15 @@
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
 	constexpr int32 LampPool = 16;
 	constexpr float LampIntensity = 17000.f;
+	constexpr float SunStepHours = 0.012f; // about a sixth of a degree, every 1.4 s
 	constexpr float SkipSeconds = 3.f;
 	const float DayParts[] = { 8.f, 15.5f, 17.3f, 22.f };
 
@@ -31,6 +35,8 @@ namespace
 ACityClock::ACityClock()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	static ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> Params(TEXT("/Game/City/MPC_City"));
+	CityParams = Params.Object;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	for (int32 i = 0; i < LampPool; ++i)
 	{
@@ -145,12 +151,16 @@ void ACityClock::Tick(float DeltaSeconds)
 		Step += Skip;
 	}
 	Hour = FMath::Fmod(Hour + Step, 24.f);
-	Apply();
+	if (SkipLeft > 0.f || FMath::Abs(Hour - LitHour) > SunStepHours)
+	{
+		Apply();
+	}
 	TickLamps();
 }
 
 void ACityClock::Apply()
 {
+	LitHour = Hour;
 	const float Height = SunHeight(Hour);
 	const float Day = FMath::SmoothStep(-1.f, 5.f, Height);     // 0 once the sun is down
 	const float Night = 1.f - FMath::SmoothStep(-9.f, 1.f, Height);
@@ -165,6 +175,11 @@ void ACityClock::Apply()
 	{
 		Moon->GetLightComponent()->SetIntensity(0.75f * Night);
 		Moon->GetLightComponent()->SetVisibility(Night > 0.f && Day <= 0.f);
+	}
+	if (CityParams)
+	{
+		// Offices light up while there is still some dusk left in the sky.
+		UKismetMaterialLibrary::SetScalarParameterValue(this, CityParams, TEXT("Night"), 1.f - FMath::SmoothStep(-2.f, 13.f, Height));
 	}
 	if (Sky) { Sky->SetIntensity(FMath::Lerp(BaseSky, 3.4f, Night)); }
 	if (Fog)

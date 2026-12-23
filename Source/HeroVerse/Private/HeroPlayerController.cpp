@@ -10,6 +10,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Hero_Prime.h"
 #include "CityClock.h"
+#include "Containers/Ticker.h"
+#include "DynamicRHI.h"
 #include "EnemyCharacter.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -342,6 +344,27 @@ void AHeroPlayerController::HvTime(float Hour)
 {
 	if (Hour < 0.f) { OnTimeSkip(); }
 	else if (ACityClock* Clock = ACityClock::Get(GetWorld())) { Clock->SetHour(Hour); }
+}
+
+void AHeroPlayerController::HvPerf(const FString& Label, int32 Frames)
+{
+	TSharedRef<TArray<double>> Times = MakeShared<TArray<double>>();
+	TSharedRef<double> Last = MakeShared<double>(FPlatformTime::Seconds());
+	TSharedRef<double> Gpu = MakeShared<double>(0.0);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Label, Frames, Times, Last, Gpu](float)
+	{
+		const double Now = FPlatformTime::Seconds();
+		Times->Add((Now - *Last) * 1000.0);
+		*Last = Now;
+		*Gpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+		if (Times->Num() < Frames) { return true; }
+		double Sum = 0.0;
+		for (const double T : *Times) { Sum += T; }
+		Times->Sort();
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: perf %s: %.1f ms avg (%.0f fps), slowest 5%% %.1f ms, worst %.1f ms, GPU %.1f ms, %d frames"), *Label,
+			Sum / Frames, 1000.0 * Frames / Sum, (*Times)[Frames * 95 / 100], Times->Last(), *Gpu / Frames, Frames);
+		return false;
+	}));
 }
 
 void AHeroPlayerController::OnViewToggle()

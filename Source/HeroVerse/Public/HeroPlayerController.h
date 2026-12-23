@@ -109,6 +109,9 @@ public:
 	/** Debug: jump to an hour of the day (0-24); a negative value presses the N key. */
 	UFUNCTION(Exec)
 	void HvTime(float Hour);
+	/** Debug: time the next frames by the wall clock and log average, slowest 5% and GPU time. */
+	UFUNCTION(Exec)
+	void HvPerf(const FString& Label, int32 Frames = 90);
 	UFUNCTION(Exec)
 	void HvView() { OnViewToggle(); }
 	/** Debug: turn the camera by this many degrees. */

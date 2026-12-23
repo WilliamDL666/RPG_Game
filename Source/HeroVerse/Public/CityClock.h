@@ -37,10 +37,12 @@ private:
 	void TickLamps();
 
 	/** Real minutes for a whole day. */
-	static constexpr float DayMinutes = 24.f;
+	static constexpr float DayMinutes = 48.f;
 
 	float Hour = 15.5f;
 	float SkipLeft = 0.f;
+	/** The hour the sky was last lit for. Moving the sun throws away every cached shadow, so it moves in small steps. */
+	float LitHour = -1.f;
 	float NextLampCheck = 0.f;
 	float BaseSun = 10.f;
 	float BaseSky = 1.6f;
@@ -54,6 +56,8 @@ private:
 	UPROPERTY() TObjectPtr<USkyLightComponent> Sky;
 	UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Fog;
 	UPROPERTY() TObjectPtr<class APostProcessVolume> Post;
+	/** "Night" here lights the windows (Scripts/add_city_windows.py). */
+	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> CityParams;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lamps;
 	TArray<FVector> LampSpots;
 };

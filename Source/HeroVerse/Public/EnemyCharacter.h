@@ -59,6 +59,8 @@ protected:
 	/** Core overload after death: the lights pulse faster and brighter, then the robot bursts into wreckage. */
 	void TickOverload(float DeltaSeconds);
 	bool bBurst = false;
+	/** Varies per robot so a squad goes off in a ripple instead of all in one frame. */
+	float FuseScale = 1.f;
 
 private:
 	void Configure(EEnemyKind InKind);
