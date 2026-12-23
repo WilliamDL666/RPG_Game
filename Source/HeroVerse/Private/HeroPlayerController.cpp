@@ -406,10 +406,26 @@ void AHeroPlayerController::HvAct(const FString& What)
 	else if (What == TEXT("jump")) { Hero->HandleJumpPressed(); }
 	else if (What == TEXT("charge")) { Hero->UltimateCharge = 100.f; }
 	else if (What == TEXT("swing")) { Hero->HandleAbilityPressed(); }
-	else if (What == TEXT("release")) { Hero->HandleAbilityReleased(); }
+	else if (What == TEXT("unswing")) { Hero->HandleAbilityReleased(); }
 	else if (What == TEXT("wall"))
 	{
 		if (AHero_Swinger* Swinger = Cast<AHero_Swinger>(Hero)) { Swinger->DebugClimbAhead(); }
+	}
+	else if (What == TEXT("climb")) { Hero->HandleMove(FVector2D(0.f, 1.f)); }
+	else if (bTestClock && What == TEXT("kill"))
+	{
+		// Everything hostile within 15 m drops dead, pushed away from the hero.
+		for (TActorIterator<AEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			const FVector Away = It->GetActorLocation() - Hero->GetActorLocation();
+			if (Away.Size() < 1500.f)
+			{
+				FCombatHit Hit;
+				Hit.Damage = 9999.f;
+				Hit.Knockback = Away.GetSafeNormal2D() * 300.f;
+				It->ReceiveHit(Hit, Hero);
+			}
+		}
 	}
 	else if (bTestClock && What==TEXT("rush")) { Hero->HandleSprint(true); Hero->HandleAttack(); Hero->HandleSprint(false); }
 	else if (bTestClock && (What==TEXT("spar") || What==TEXT("partner") || What==TEXT("receiver")))

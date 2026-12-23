@@ -553,14 +553,42 @@ void AHero_Swinger::StartClimb(const FHitResult& WallHit)
 
 bool AHero_Swinger::DebugClimbAhead()
 {
-	FHitResult Hit;
-	const FVector From = GetActorLocation();
+	// Nearest upright wall in any direction, 6 m above where the hero stands.
+	const FVector From = GetActorLocation() + FVector(0.f, 0.f, 600.f);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DebugClimb), false, this);
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, From, From + GetActorForwardVector() * 400.f, ECC_Visibility, Params))
+	FHitResult Best;
+	Best.Distance = BIG_NUMBER;
+	for (int32 i = 0; i < 24; ++i)
 	{
+		FHitResult Hit;
+		const FVector Dir = FRotator(0.f, i * 15.f, 0.f).Vector();
+		if (GetWorld()->LineTraceSingleByChannel(Hit, From, From + Dir * 8000.f, ECC_Visibility, Params)
+			&& FMath::Abs(Hit.ImpactNormal.Z) < 0.2f && Hit.Distance < Best.Distance)
+		{
+			// Lamp posts and signs don't count: the surface has to carry on to both sides and above.
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Hit.ImpactNormal).GetSafeNormal();
+			bool bBroad = true;
+			for (const FVector& Offset : { Side * 250.f, Side * -250.f, FVector(0.f, 0.f, 400.f) })
+			{
+				FHitResult Probe;
+				const FVector Start = Hit.ImpactPoint + Hit.ImpactNormal * 60.f + Offset;
+				bBroad &= GetWorld()->LineTraceSingleByChannel(Probe, Start, Start - Hit.ImpactNormal * 120.f, ECC_Visibility, Params);
+			}
+			if (bBroad) { Best = Hit; }
+		}
+	}
+	if (!Best.bBlockingHit)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("HeroVerse: no wall near %s"), *From.ToString());
 		return false;
 	}
-	StartClimb(Hit);
+	SetActorLocation(Best.ImpactPoint + Best.ImpactNormal.GetSafeNormal2D() * (GetCapsuleComponent()->GetScaledCapsuleRadius() + 5.f));
+	StartClimb(Best);
+	if (Controller)
+	{
+		Controller->SetControlRotation(FRotator(-12.f, (-WallNormal).Rotation().Yaw + 48.f, 0.f));
+	}
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: climbing %s at %s"), *GetNameSafe(Best.GetActor()), *Best.ImpactPoint.ToString());
 	return true;
 }
 

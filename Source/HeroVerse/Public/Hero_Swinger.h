@@ -30,7 +30,7 @@ public:
 	virtual void HandleZip() override;
 	virtual void HandleDive(bool bPressed) override;
 	virtual FVector GetSwitchSafetyOffset() const override;
-	/** Debug (HvAct wall): stick to the wall straight ahead, if there is one within reach. */
+	/** Debug (HvAct wall): stick to the nearest wall, wherever it is. */
 	bool DebugClimbAhead();
 	virtual FString GetTraversalHint() const override { return TEXT("Hold: web swing  |  Push into walls to climb"); }
 

@@ -7,6 +7,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
+#include "RobotWreck.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
@@ -185,6 +186,7 @@ void AEnemyCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (State == EEnemyState::Dead)
 	{
+		TickOverload(DeltaSeconds);
 		return;
 	}
 
@@ -421,6 +423,7 @@ void AEnemyCharacter::PlayOneShot(UAnimSequence* Anim)
 void AEnemyCharacter::OnDied(AActor* Killer)
 {
 	State = EEnemyState::Dead;
+	StateTime = 0.f;
 	if (UCombatFeed* Feed = GetWorld()->GetSubsystem<UCombatFeed>())
 	{
 		++Feed->EnemiesDefeated;
@@ -440,4 +443,39 @@ void AEnemyCharacter::OnDied(AActor* Killer)
 		GetMesh()->SetSimulatePhysics(true);
 	}
 	SetLifeSpan(6.f);
+}
+
+void AEnemyCharacter::TickOverload(float DeltaSeconds)
+{
+	if (bBurst)
+	{
+		return;
+	}
+	StateTime += DeltaSeconds;
+	const float Fuse = Kind == EEnemyKind::Heavy ? 1.1f : 0.7f;
+	const float Alpha = FMath::Clamp(StateTime / Fuse, 0.f, 1.f);
+	if (Shell)
+	{
+		const float Pulse = 0.5f + 0.5f * FMath::Sin(Alpha * Alpha * 40.f);
+		for (int32 Slot = 0; Slot < Shell->GetNumMaterials(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Slot)))
+			{
+				MID->SetScalarParameterValue(TEXT("Intensity"), 3.f + 22.f * Alpha * Pulse);
+			}
+		}
+	}
+	if (Alpha < 1.f)
+	{
+		return;
+	}
+	bBurst = true;
+	const FLinearColor Eye = Kind == EEnemyKind::Gunner ? FLinearColor(1.f, 0.75f, 0.05f) : FLinearColor(1.f, 0.07f, 0.03f);
+	if (ARobotWreck::Burst(GetMesh(), GetVelocity(), Kind == EEnemyKind::Heavy ? 1.5f : 1.f, Eye))
+	{
+		GetMesh()->SetVisibility(false, true);
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		GetCharacterMovement()->DisableMovement();
+		SetLifeSpan(1.f);
+	}
 }

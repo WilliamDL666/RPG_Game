@@ -216,7 +216,7 @@ void AHero_Prime::ConnectStrike()
 		// Contact: sparks thrown off along the blow, a tight flash ring, and a kick of the camera. Heavies blow up.
 		AHeroFX::Sparks(GetWorld(),At,ESpark::Burst,bHeavy?1.7f:1.05f,D+FVector::UpVector*.35f);
 		AHeroFX::SpawnShockwave(GetWorld(),At,bHeavy?170.f:95.f,FLinearColor(.35f,.85f,1.f),bHeavy?.22f:.14f);
-		if(bHeavy) { AHeroFX::Sparks(GetWorld(),At,ESpark::Explosion,.55f,D); }
+		if(bHeavy) { AHeroFX::Pattern(GetWorld(),At,105.f,FLinearColor(.45f,.85f,1.f),.24f,EPowerShape::Flare,D); }
 		AddCameraShake(bHeavy?9.f:3.5f);
 		if(ActiveStrike==Rising) {bLaunchConnected=true;}
 		if(!Contacts++)

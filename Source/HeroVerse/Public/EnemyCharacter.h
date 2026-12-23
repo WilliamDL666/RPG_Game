@@ -56,6 +56,10 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void OnDied(AActor* Killer) override;
 
+	/** Core overload after death: the lights pulse faster and brighter, then the robot bursts into wreckage. */
+	void TickOverload(float DeltaSeconds);
+	bool bBurst = false;
+
 private:
 	void Configure(EEnemyKind InKind);
 	ACombatCharacter* GetTarget() const;
