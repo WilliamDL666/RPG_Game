@@ -4,6 +4,7 @@
 
 #include "CityGenerator.h"
 #include "CityInfo.h"
+#include "CityLandmarks.h"
 #include "GameFramework/PlayerStart.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -22,6 +23,7 @@
 #include "Hero_Prime.h"
 #include "HeroHUD.h"
 #include "HeroPlayerController.h"
+#include "MissionDirector.h"
 #include "SkyTraffic.h"
 #include "CityClock.h"
 
@@ -36,9 +38,17 @@ void AHeroGameMode::StartPlay()
 {
 	EnsureWorldSetup();
 	SpawnCrates();
+	if (!TActorIterator<ACityLandmarks>(GetWorld()))
+	{
+		GetWorld()->SpawnActor<ACityLandmarks>();
+	}
 	if (!TActorIterator<ASkyTraffic>(GetWorld()))
 	{
 		GetWorld()->SpawnActor<ASkyTraffic>();
+	}
+	if (!TActorIterator<AMissionDirector>(GetWorld()))
+	{
+		GetWorld()->SpawnActor<AMissionDirector>();
 	}
 	if (!TActorIterator<ACityClock>(GetWorld()))
 	{
@@ -72,6 +82,7 @@ void AHeroGameMode::ManageCrowd()
 	int32 Count = 0;
 	for (TActorIterator<ACivilianCharacter> It(GetWorld()); It; ++It)
 	{
+		if (It->IsCaptive()) { continue; }
 		++Count;
 		const float Dist = FVector::Dist2D(It->GetActorLocation(), Center);
 		const bool bFellOff = It->GetActorLocation().Z < Street.Z - 3000.f;

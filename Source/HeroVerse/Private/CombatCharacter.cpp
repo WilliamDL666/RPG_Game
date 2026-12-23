@@ -54,8 +54,8 @@ float ACombatCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 	UWorld* World = GetWorld();
 	Health -= Dealt;
 	LastDamageTime = World->GetTimeSeconds();
-	StunUntil = FMath::Max(StunUntil, World->GetTimeSeconds() + Hit.StunTime);
-	if (!Hit.Knockback.IsNearlyZero())
+	if (!IsMassive()) { StunUntil = FMath::Max(StunUntil, World->GetTimeSeconds() + Hit.StunTime); }
+	if (!Hit.Knockback.IsNearlyZero() && !IsMassive())
 	{
 		LaunchCharacter(Hit.Knockback, true, Hit.Knockback.Z > 0.f);
 	}

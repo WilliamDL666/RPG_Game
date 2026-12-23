@@ -23,6 +23,9 @@ public:
 
 private:
 	void DrawHeroPanel(const AHeroCharacter* Hero);
+	void DrawMission();
+	/** The mission marker when there is one, otherwise the tallest tower. */
+	bool GetGoal(const AHeroPlayerController* PC, FVector& Out) const;
 	void DrawObjectives(const AHeroPlayerController* PC);
 	void DrawLocationBanner(const AHeroCharacter* Hero);
 	void DrawMinimap(const AHeroPlayerController* PC, const AHeroCharacter* Hero);

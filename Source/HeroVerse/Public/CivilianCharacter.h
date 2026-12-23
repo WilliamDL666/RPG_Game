@@ -18,6 +18,10 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** Held in an APEX cage: stands still until freed. */
+	void SetCaptive(bool bHeld);
+	bool IsCaptive() const { return bCaptive; }
+	bool bCaptive = false;
 	bool IsPanicking() const;
 
 protected:

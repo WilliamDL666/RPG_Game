@@ -17,7 +17,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "HeroVisuals.h"
 #include "HeroHUD.h"
+#include "HeroSave.h"
 #include "HeroSuits.h"
+#include "MissionDirector.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HeroLocale.h"
@@ -55,6 +57,8 @@ void AHeroPlayerController::BeginPlay()
 			HeroStates[i].Energy = CDO->EnergyRegenPerSecond > 0.f ? CDO->MaxEnergy : 0.f;
 		}
 	}
+
+	LoadProgress();
 
 	int32 StartHero = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("StartHero="), StartHero))
@@ -314,6 +318,114 @@ void AHeroPlayerController::AssignPower(int32 Slot, int32 AbilityIndex)
 	{
 		Hero->SetLoadout(Loadout);
 	}
+}
+
+namespace
+{
+	const TCHAR* const SaveSlot = TEXT("HeroVerse");
+	/** Total XP needed to hold a rank. */
+	int32 RankXP(int32 Rank) { return 60 * (Rank - 1) * Rank; }
+}
+
+void AHeroPlayerController::LoadProgress()
+{
+	// Test runs start clean and leave the player's save alone, unless they are testing the save itself.
+	bKeepSave = !FParse::Param(FCommandLine::Get(), TEXT("HvTestClock")) || FParse::Param(FCommandLine::Get(), TEXT("TestSave"));
+	const FString Slot = FParse::Param(FCommandLine::Get(), TEXT("TestSave")) ? FString(TEXT("HeroVerseTest")) : FString(SaveSlot);
+	Save = bKeepSave ? Cast<UHeroSave>(UGameplayStatics::LoadGameFromSlot(Slot, 0)) : nullptr;
+	if (!Save)
+	{
+		Save = NewObject<UHeroSave>(this);
+		return;
+	}
+	PowersUsedMask = Save->PowersUsedMask;
+	DistanceTravelled = Save->Distance;
+	bReachedTower = Save->bReachedTower;
+	if (ACityClock* Clock = ACityClock::Get(GetWorld()); Clock && Save->Hour >= 0.f) { Clock->SetHour(Save->Hour); }
+	APawn* Hero = GetPawn();
+	if (Hero && Save->Map == GetWorld()->GetMapName() && !Save->Location.IsNearlyZero())
+	{
+		// Back to where the last session ended, if there is still room to stand.
+		Hero->TeleportTo(Save->Location + FVector(0.f, 0.f, 30.f), FRotator(0.f, Save->Yaw, 0.f));
+		SetControlRotation(FRotator(-5.f, Save->Yaw, 0.f));
+	}
+	if (AHeroCharacter* Wearer = GetHero()) { Wearer->WearSuit(SuitIndex, false); }
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: progress loaded, rank %d, %d XP, %d missions"), GetRank(), Save->XP, Save->MissionsDone);
+}
+
+void AHeroPlayerController::SaveProgress()
+{
+	if (!Save || !bKeepSave) { return; }
+	Save->PowersUsedMask = PowersUsedMask;
+	Save->Distance = DistanceTravelled;
+	Save->bReachedTower = bReachedTower;
+	if (const ACityClock* Clock = ACityClock::Get(GetWorld())) { Save->Hour = Clock->GetHour(); }
+	if (bHasSafeGround)
+	{
+		Save->Map = GetWorld()->GetMapName();
+		Save->Location = LastSafeGround;
+		Save->Yaw = GetControlRotation().Yaw;
+	}
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("TestSave"));
+	const bool bSaved = UGameplayStatics::SaveGameToSlot(Save, bTest ? FString(TEXT("HeroVerseTest")) : FString(SaveSlot), 0);
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: progress %s, %d XP"), bSaved ? TEXT("saved") : TEXT("could not be saved"), Save->XP);
+}
+
+void AHeroPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+	SaveProgress();
+	Super::EndPlay(Reason);
+}
+
+int32 AHeroPlayerController::GetRank() const
+{
+	int32 Rank = 1;
+	while (Save && Rank < 25 && Save->XP >= RankXP(Rank + 1)) { ++Rank; }
+	return Rank;
+}
+
+float AHeroPlayerController::GetRankProgress() const
+{
+	const int32 Rank = GetRank();
+	return Save && Rank < 25 ? float(Save->XP - RankXP(Rank)) / (RankXP(Rank + 1) - RankXP(Rank)) : 1.f;
+}
+
+void AHeroPlayerController::AddXP(int32 Amount)
+{
+	if (!Save) { return; }
+	const int32 Before = GetRank();
+	Save->XP += Amount;
+	if (GetRank() > Before)
+	{
+		if (AHeroCharacter* Hero = GetHero())
+		{
+			Hero->WearSuit(SuitIndex, true); // picks up the new attack bonus, and shows off
+			Hero->Health = Hero->MaxHealth;
+		}
+	}
+}
+
+void AHeroPlayerController::MissionDone(int32 Pay)
+{
+	if (Save) { ++Save->MissionsDone; }
+	if (AHeroCharacter* Hero = GetHero())
+	{
+		Hero->Health = Hero->MaxHealth;
+		Hero->UltimateCharge = 100.f;
+	}
+	AddXP(Pay);
+	SaveProgress();
+}
+
+void AHeroPlayerController::RobotsDestroyed(int32 Count)
+{
+	if (Save) { Save->RobotsDown += Count; }
+	AddXP(Count * 8);
+}
+
+void AHeroPlayerController::HvMission(int32 Kind)
+{
+	if (AMissionDirector* Director = AMissionDirector::Get(GetWorld())) { Director->Force(static_cast<EMissionKind>(FMath::Clamp(Kind, 0, 3))); }
 }
 
 void AHeroPlayerController::ChooseSuit(int32 Index)
@@ -612,6 +724,7 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 		PendingStartHero = INDEX_NONE;
 	}
 	UpdateObjectives();
+	if (Now > NextSave) { NextSave = Now + 30.f; SaveProgress(); }
 	if (!InTransfer()) { UpdateFallRecovery(); }
 }
 

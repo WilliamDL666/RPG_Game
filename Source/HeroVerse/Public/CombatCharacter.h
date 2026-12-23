@@ -65,6 +65,8 @@ public:
 	virtual float ReceiveHit(const FCombatHit& Hit, AActor* Source);
 
 	bool IsDead() const { return Health <= 0.f; }
+	/** Too big to be thrown, pulled or lifted. */
+	virtual bool IsMassive() const { return false; }
 	bool IsStunned() const;
 	bool IsInvulnerable() const;
 	void SetInvulnerable(float Seconds);

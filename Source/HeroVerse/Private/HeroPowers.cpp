@@ -65,7 +65,7 @@ bool AHero_Prime::ToggleLift()
 	}
 	for (auto* Enemy:HeroCombat::FindEnemies(this,Eye,2600.f,Dir,.7f))
 	{
-		if (Pick(Enemy,Enemy->GetActorLocation()))
+		if (!Enemy->IsMassive() && Pick(Enemy,Enemy->GetActorLocation()))
 		{
 			HeldEnemy=Enemy;
 			HeldBody.Reset();

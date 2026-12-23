@@ -143,7 +143,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 	if (Slot == 0)
 	{
 		// Web Pull: yank the enemy under the crosshair to you (stunned), or failing that a loose prop.
-		if (ACombatCharacter* Enemy = FindTargetInFront(2500.f, 0.75f))
+		if (ACombatCharacter* Enemy = FindTargetInFront(2500.f, 0.75f); Enemy && !Enemy->IsMassive())
 		{
 			const FVector ToHero = GetActorLocation() - Enemy->GetActorLocation();
 			FCombatHit Hit = MakeHit(8.f, 1.2f);

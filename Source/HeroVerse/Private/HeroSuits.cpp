@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "HeroCharacter.h"
 #include "HeroFX.h"
+#include "HeroPlayerController.h"
 #include "PowerEffect.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -64,7 +65,8 @@ void AHeroCharacter::WearSuit(int32 Index, bool bShow)
 	MaxHealth = Base->MaxHealth * Suit.Health;
 	Health = MaxHealth * Fraction;
 	Defense = Base->Defense + Suit.Defense;
-	AttackPower = Base->AttackPower * Suit.Attack;
+	const AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetController());
+	AttackPower = Base->AttackPower * Suit.Attack * (PC ? 1.f + 0.02f * (PC->GetRank() - 1) : 1.f);
 	EnergyRegenPerSecond = Base->EnergyRegenPerSecond * Suit.Regen;
 	WalkSpeed = Base->WalkSpeed * Suit.Speed;
 	SprintSpeed = Base->SprintSpeed * Suit.Speed;

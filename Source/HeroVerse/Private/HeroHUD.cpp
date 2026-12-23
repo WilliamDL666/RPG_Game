@@ -21,6 +21,7 @@
 #include "TimeStop.h"
 #include "HeroLocale.h"
 #include "HeroSuits.h"
+#include "MissionDirector.h"
 #include "Camera/PlayerCameraManager.h"
 
 namespace
@@ -87,6 +88,7 @@ void AHeroHUD::DrawHUD()
 		DrawWaypoint(PC, Hero);
 	}
 	DrawObjectives(PC);
+	DrawMission();
 	DrawReticle();
 	if (Hero)
 	{
@@ -123,6 +125,13 @@ void AHeroHUD::DrawHeroPanel(const AHeroCharacter* Hero)
 
 	Panel(150.f, 44.f, 380.f, 96.f);
 
+	if (const AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetOwningPlayerController()))
+	{
+		// Rank, on a tab under the panel.
+		const FString Rank = HeroLocale::Tr(TEXT("RANK")) + FString::Printf(TEXT(" %d"), PC->GetRank());
+		Text(Rank, 172.f, 143.f, 14.f, HudGold);
+		Bar(180.f + TextWidth(Rank, 14.f), 151.f, 150.f, 4.f, PC->GetRankProgress(), HudGold);
+	}
 	Text(TEXT("HEALTH"), 172.f, 52.f, 15.f, White);
 	const FString HealthStr = FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Hero->Health), FMath::RoundToInt(Hero->MaxHealth));
 	Text(HealthStr, 512.f - TextWidth(HealthStr, 15.f), 52.f, 15.f, White);
@@ -146,6 +155,9 @@ void AHeroHUD::DrawObjectives(const AHeroPlayerController* PC)
 	const float X = 30.f, Y = 190.f;
 	// The full list shows for the first seconds of play and while choosing powers; otherwise one compact line,
 	// so the top-left of the screen stays open.
+	const AMissionDirector* Director = AMissionDirector::Get(GetWorld());
+	const bool bMission = Director && Director->GetStage() != EMissionStage::Quiet;
+	if (bMission && !PC->IsPowerMenuOpen()) { return; } // the mission panel takes this spot
 	const bool bFull = !bEnemyActivity && (GetWorld()->GetTimeSeconds() < 12.f || PC->IsPowerMenuOpen());
 	if (!bFull)
 	{
@@ -209,6 +221,64 @@ void AHeroHUD::DrawObjectives(const AHeroPlayerController* PC)
 		Text(Row.Title, X + 50.f, RowY, 19.f, TitleColor);
 		Text(Row.Detail, X + 50.f, RowY + 24.f, 14.f, Dim);
 		RowY += 48.f;
+	}
+}
+
+bool AHeroHUD::GetGoal(const AHeroPlayerController* PC, FVector& Out) const
+{
+	const AMissionDirector* Director = AMissionDirector::Get(GetWorld());
+	return (Director && Director->GetWaypoint(Out)) || (!PC->HasReachedTallestTower() && PC->GetTowerWaypoint(Out));
+}
+
+void AHeroHUD::DrawMission()
+{
+	const AMissionDirector* Director = AMissionDirector::Get(GetWorld());
+	const AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetOwningPlayerController());
+	if (!Director || !PC || PC->IsPowerMenuOpen())
+	{
+		return;
+	}
+	const float Mid = Canvas->ClipX / S * 0.5f;
+	const float Since = GetWorld()->GetTimeSeconds() - Director->ResultTime;
+	if (Since < 4.5f)
+	{
+		// The verdict slides in across the middle of the screen, then fades.
+		const float In = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Since / 0.35f, 0.f, 1.f), 3.f), Out = 1.f - FMath::Clamp((Since - 3.7f) / 0.8f, 0.f, 1.f);
+		const FLinearColor Color = Director->bWon ? HudGold : HealthRed;
+		Rect(Mid - 420.f * In, 250.f, 840.f * In, 70.f, FLinearColor(0.f, 0.012f, 0.03f, 0.72f * Out));
+		Rect(Mid - 420.f * In, 250.f, 840.f * In, 2.f, WithAlpha(Color, Out));
+		Rect(Mid - 420.f * In, 318.f, 840.f * In, 2.f, WithAlpha(Color, Out));
+		Text(Director->Result, Mid, 266.f, 32.f, WithAlpha(Color, In * Out), true);
+	}
+	if (Director->GetStage() == EMissionStage::Quiet)
+	{
+		return;
+	}
+
+	const bool bActive = Director->GetStage() == EMissionStage::Active;
+	const float X = 30.f, Y = 190.f;
+	Panel(X, Y, 400.f, bActive ? 104.f : 78.f, 0.6f);
+	Diamond(X + 26.f, Y + 26.f, 9.f, HudGold);
+	Text(Director->Title(), X + 46.f, Y + 13.f, 19.f, HudGold);
+	Text(Director->Detail(), X + 46.f, Y + 42.f, 14.f, White);
+	if (bActive)
+	{
+		Bar(X + 46.f, Y + 74.f, 326.f, 7.f, Director->Progress(), Cyan, 20);
+		if (Director->TimeLeft() >= 0.f)
+		{
+			const int32 Left = FMath::CeilToInt(Director->TimeLeft());
+			const FString Time = FString::Printf(TEXT("%d:%02d"), Left / 60, Left % 60);
+			Text(Time, X + 376.f - TextWidth(Time, 19.f), Y + 13.f, 19.f, Left <= 20 ? HealthRed : White);
+		}
+	}
+
+	if (const AEnemyCharacter* Boss = Director->GetBoss(); Boss && !Boss->IsDead())
+	{
+		const float W = 760.f, BarY = 158.f;
+		Text(TEXT("APEX COLOSSUS"), Mid, BarY - 28.f, 20.f, White, true);
+		Rect(Mid - W * 0.5f - 3.f, BarY - 3.f, W + 6.f, 16.f, FLinearColor(0.f, 0.f, 0.f, 0.6f));
+		Rect(Mid - W * 0.5f, BarY, W * Boss->Health / Boss->MaxHealth, 10.f, HealthRed);
+		Rect(Mid - 1.f, BarY - 5.f, 2.f, 20.f, White); // it turns savage at half health
 	}
 }
 
@@ -329,7 +399,7 @@ void AHeroHUD::DrawMinimap(const AHeroPlayerController* PC, const AHeroCharacter
 
 	// Waypoint
 	FVector Roof;
-	if (PC->GetTowerWaypoint(Roof) && !PC->HasReachedTallestTower())
+	if (GetGoal(PC, Roof))
 	{
 		const FVector2D P = ClampToRim(ToMap(Roof), R - 8.f);
 		if (UTexture2D* Marker = Skin(TEXT("Waypoint")))
@@ -350,7 +420,7 @@ void AHeroHUD::DrawMinimap(const AHeroPlayerController* PC, const AHeroCharacter
 			continue;
 		}
 		const FVector2D P = ToMap(It->GetActorLocation());
-		const float DotSize = It->GetKind() == EEnemyKind::Heavy ? 6.f : 4.5f;
+		const float DotSize = It->GetKind() == EEnemyKind::Boss ? 11.f : It->GetKind() == EEnemyKind::Heavy ? 6.f : 4.5f;
 		if (UTexture2D* Dot = Skin(TEXT("EnemyDot")))
 		{
 			SpriteAt(Dot, P.X, P.Y, DotSize * 3.6f, DotSize * 3.4f, 0.f, FLinearColor(1.f, 1.f, 1.f, It->IsAggro() ? 1.f : 0.55f));
@@ -416,7 +486,7 @@ void AHeroHUD::DrawReticle()
 void AHeroHUD::DrawWaypoint(const AHeroPlayerController* PC, const AHeroCharacter* Hero)
 {
 	FVector Roof;
-	if (PC->HasReachedTallestTower() || !PC->GetTowerWaypoint(Roof) || !PC->PlayerCameraManager)
+	if (!PC->PlayerCameraManager || !GetGoal(PC, Roof))
 	{
 		return;
 	}
@@ -993,6 +1063,7 @@ void AHeroHUD::DrawCombat(const AHeroPlayerController* PC, const AHeroCharacter*
 		if (bOnScreen && Dist < 3500.f && (Enemy->IsAggro() || Enemy->Health < Enemy->MaxHealth))
 		{
 			// Health bar over the head; heavies get a wider one.
+			if (Enemy->GetKind() == EEnemyKind::Boss) { continue; } // it has the big bar
 			const float W = Enemy->GetKind() == EEnemyKind::Heavy ? 90.f : 60.f;
 			if (!SkinBar(P.X - W * 0.5f, P.Y, W, 7.f, Enemy->Health / Enemy->MaxHealth, TEXT("ThinFrame"), TEXT("ThinRed")))
 			{

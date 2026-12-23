@@ -113,6 +113,13 @@ void ACivilianCharacter::BeginPlay()
 	PickNewTarget();
 }
 
+void ACivilianCharacter::SetCaptive(bool bHeld)
+{
+	bCaptive = bHeld;
+	GetCharacterMovement()->StopMovementImmediately();
+	if (!bHeld) { PickNewTarget(); }
+}
+
 bool ACivilianCharacter::IsPanicking() const
 {
 	return GetWorld()->GetTimeSeconds() < PanicUntil;
@@ -156,6 +163,7 @@ bool ACivilianCharacter::FindThreat(FVector& Out) const
 void ACivilianCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bCaptive) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 

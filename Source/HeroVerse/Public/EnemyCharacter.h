@@ -12,6 +12,7 @@ enum class EEnemyKind : uint8
 	Soldier,   // melee, fast
 	Gunner,    // ranged hitscan, keeps distance
 	Heavy,     // slow, armored, area slam
+	Boss,      // the Colossus: ground slam up close, shell barrage from afar, calls for help at half health
 };
 
 UENUM(BlueprintType)
@@ -42,6 +43,9 @@ public:
 	virtual float ReceiveHit(const FCombatHit& Hit, AActor* Source) override;
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual bool IsMassive() const override { return Kind == EEnemyKind::Boss; }
+	/** Goes straight for the player, wherever they are. */
+	void Hunt();
 
 	EEnemyKind GetKind() const { return Kind; }
 	EEnemyState GetState() const { return State; }
@@ -64,6 +68,10 @@ protected:
 
 private:
 	void Configure(EEnemyKind InKind);
+	/** Bolts on the hardware that tells the kinds apart (blender_build_apex_gear.py). */
+	void Dress();
+	void BossStrike(ACombatCharacter* Target);
+	bool bEnraged = false;
 	ACombatCharacter* GetTarget() const;
 	bool CanSee(const ACombatCharacter* Target) const;
 	void FaceTowards(const FVector& Point, float DeltaSeconds);
@@ -90,6 +98,9 @@ private:
 	/** The APEX shell (/Game/Characters/Apex/SKM_ApexArmor), following the body's pose. */
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USkeletalMeshComponent> Shell;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMesh>> Gear;
 
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> AttackAnim;

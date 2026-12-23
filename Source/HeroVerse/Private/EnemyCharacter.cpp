@@ -6,12 +6,42 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
+#include "HeroCharacter.h"
 #include "HeroFX.h"
+#include "HeroVisuals.h"
+#include "PowerEffect.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 #include "RobotWreck.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	struct FGearPiece
+	{
+		const TCHAR* Mesh;
+		const TCHAR* Bone;
+		uint8 Kinds; // bit per EEnemyKind
+	};
+	constexpr uint8 GunnerBit = 1 << static_cast<int32>(EEnemyKind::Gunner);
+	constexpr uint8 HeavyBit = 1 << static_cast<int32>(EEnemyKind::Heavy);
+	constexpr uint8 BossBit = 1 << static_cast<int32>(EEnemyKind::Boss);
+	const FGearPiece GearPieces[] = {
+		{ TEXT("SM_Gear_Cannon"), TEXT("lowerarm_r"), GunnerBit }, { TEXT("SM_Gear_Scope"), TEXT("head"), GunnerBit }, { TEXT("SM_Gear_Drum"), TEXT("spine_05"), GunnerBit },
+		{ TEXT("SM_Gear_PauldronL"), TEXT("upperarm_l"), HeavyBit | BossBit }, { TEXT("SM_Gear_PauldronR"), TEXT("upperarm_r"), HeavyBit | BossBit },
+		{ TEXT("SM_Gear_FistL"), TEXT("lowerarm_l"), HeavyBit | BossBit }, { TEXT("SM_Gear_FistR"), TEXT("lowerarm_r"), HeavyBit | BossBit },
+		{ TEXT("SM_Gear_Furnace"), TEXT("spine_05"), HeavyBit | BossBit }, { TEXT("SM_Gear_Jaw"), TEXT("head"), HeavyBit },
+		{ TEXT("SM_Gear_Crown"), TEXT("head"), BossBit }, { TEXT("SM_Gear_Guns"), TEXT("spine_05"), BossBit } };
+
+	FLinearColor EyeColor(EEnemyKind Kind)
+	{
+		return Kind == EEnemyKind::Gunner ? FLinearColor(1.f, 0.75f, 0.05f) : Kind == EEnemyKind::Boss ? FLinearColor(1.f, 0.03f, 0.12f) : FLinearColor(1.f, 0.07f, 0.03f);
+	}
+}
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -51,6 +81,12 @@ AEnemyCharacter::AEnemyCharacter()
 	DeathAnims = { HeroCombat::FindMartialAnim(TEXT("Dead1")), HeroCombat::FindMartialAnim(TEXT("Dead2")),
 		HeroCombat::FindMartialAnim(TEXT("Dead3")), HeroCombat::FindMartialAnim(TEXT("Dead4")) };
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -96.f), FRotator(0.f, -90.f, 0.f));
+
+	for (const FGearPiece& Piece : GearPieces)
+	{
+		ConstructorHelpers::FObjectFinder<UStaticMesh> Found(*FString::Printf(TEXT("/Game/Characters/Apex/Gear/%s"), Piece.Mesh));
+		Gear.Add(Found.Object);
+	}
 
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> ShellMesh(TEXT("/Game/Characters/Apex/SKM_ApexArmor"));
 	if (ShellMesh.Succeeded())
@@ -96,6 +132,71 @@ void AEnemyCharacter::Configure(EEnemyKind InKind)
 		WindUpTime = 0.9f; RecoverTime = 0.9f; AttackCooldown = 2.6f; MoveSpeed = 300.f;
 		SetActorScale3D(FVector(1.3f));
 		break;
+	case EEnemyKind::Boss:
+		MaxHealth = 2600.f; Defense = 40.f; AttackDamage = 30.f; AttackRange = 750.f;
+		WindUpTime = 1.05f; RecoverTime = 0.7f; AttackCooldown = 2.6f; MoveSpeed = 520.f; SightRange = 9000.f;
+		SetActorScale3D(FVector(3.4f));
+		GetMesh()->GlobalAnimRateScale = 0.75f;
+		break;
+	}
+}
+
+void AEnemyCharacter::Hunt()
+{
+	SightRange = FMath::Max(SightRange, 20000.f);
+	State = EEnemyState::Chase;
+	StateTime = 0.f;
+}
+
+void AEnemyCharacter::Dress()
+{
+	const bool bBoss = Kind == EEnemyKind::Boss;
+	const FLinearColor Plate = Kind == EEnemyKind::Gunner ? FLinearColor(0.42f, 0.36f, 0.24f) : bBoss ? FLinearColor(0.05f, 0.05f, 0.058f)
+		: Kind == EEnemyKind::Heavy ? FLinearColor(0.2f, 0.028f, 0.02f) : FLinearColor(0.07f, 0.075f, 0.085f);
+	const FLinearColor Trim = Kind == EEnemyKind::Gunner ? FLinearColor(0.9f, 0.58f, 0.04f) : bBoss ? FLinearColor(0.42f, 0.012f, 0.02f) : FLinearColor(0.8f, 0.28f, 0.03f);
+	if (Shell && Kind != EEnemyKind::Soldier)
+	{
+		const TArray<FName> Slots = Shell->GetMaterialSlotNames();
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			const FString Slot = Slots[i].ToString();
+			if (Slot.StartsWith(TEXT("Glow")) || Slot.Contains(TEXT("Dark"))) { continue; }
+			if (UMaterialInstanceDynamic* MID = Shell->CreateDynamicMaterialInstance(i))
+			{
+				MID->SetVectorParameterValue(TEXT("Color"), Slot.Contains(TEXT("Hazard")) ? Trim : Plate);
+			}
+		}
+	}
+
+	UMaterialInterface* Paints[4] = {};
+	const FReferenceSkeleton& Bones = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton();
+	for (int32 i = 0; i < UE_ARRAY_COUNT(GearPieces); ++i)
+	{
+		const FGearPiece& Piece = GearPieces[i];
+		int32 Bone = Bones.FindBoneIndex(Piece.Bone);
+		if (!(Piece.Kinds & (1 << static_cast<int32>(Kind))) || !Gear[i] || Bone == INDEX_NONE) { continue; }
+		if (!Paints[0])
+		{
+			Paints[0] = HeroVisuals::MakeSolid(this, FLinearColor(0.022f, 0.022f, 0.027f), 0.7f, 0.38f);
+			Paints[1] = HeroVisuals::MakeSolid(this, Plate * 1.15f, 0.7f, 0.33f);
+			Paints[2] = HeroVisuals::MakeSolid(this, Trim, 0.35f, 0.42f);
+			Paints[3] = HeroVisuals::MakeGlow(this, EyeColor(Kind), 7.f);
+		}
+		// The parts are modelled in place round the rest pose: undo the bone's rest transform to hang them on it.
+		FTransform Rest = Bones.GetRefBonePose()[Bone];
+		while ((Bone = Bones.GetParentIndex(Bone)) != INDEX_NONE) { Rest *= Bones.GetRefBonePose()[Bone]; }
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetStaticMesh(Gear[i]);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetupAttachment(GetMesh(), Piece.Bone);
+		Part->SetRelativeTransform(Rest.Inverse());
+		Part->RegisterComponent();
+		const TArray<FName> Slots = Part->GetMaterialSlotNames();
+		for (int32 k = 0; k < Slots.Num(); ++k)
+		{
+			const FString Slot = Slots[k].ToString();
+			Part->SetMaterial(k, Paints[Slot.Contains(TEXT("Glow")) ? 3 : Slot.Contains(TEXT("Hazard")) ? 2 : Slot.Contains(TEXT("Metal")) ? 1 : 0]);
+		}
 	}
 }
 
@@ -105,12 +206,13 @@ void AEnemyCharacter::BeginPlay()
 	Home = GetActorLocation();
 	PatrolPoint = Home;
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
+	Dress();
 
 	if (Shell)
 	{
 		Shell->SetLeaderPoseComponent(GetMesh());
 		// Eye and chest light by kind: gunners yellow, soldiers and heavies red.
-		const FLinearColor Eye = Kind == EEnemyKind::Gunner ? FLinearColor(1.f, 0.75f, 0.05f) : FLinearColor(1.f, 0.07f, 0.03f);
+		const FLinearColor Eye = EyeColor(Kind);
 		const TArray<FName> Slots = Shell->GetMaterialSlotNames();
 		for (int32 i = 0; i < Slots.Num(); ++i)
 		{
@@ -119,7 +221,7 @@ void AEnemyCharacter::BeginPlay()
 				if (UMaterialInstanceDynamic* MID = Shell->CreateDynamicMaterialInstance(i))
 				{
 					MID->SetVectorParameterValue(TEXT("Color"), Eye);
-					MID->SetScalarParameterValue(TEXT("Intensity"), Kind == EEnemyKind::Heavy ? 6.f : 4.f);
+					MID->SetScalarParameterValue(TEXT("Intensity"), Kind == EEnemyKind::Soldier ? 4.f : 6.f);
 				}
 			}
 		}
@@ -167,6 +269,7 @@ float AEnemyCharacter::GetWindUpAlpha() const
 
 void AEnemyCharacter::Bind(float Seconds)
 {
+	if (IsMassive()) { Seconds = FMath::Min(Seconds * 0.25f, 0.8f); } // it tears loose
 	BoundUntil = FMath::Max(BoundUntil, GetWorld()->GetTimeSeconds() + Seconds);
 	StunUntil = FMath::Max(StunUntil, BoundUntil);
 	if (State == EEnemyState::WindUp)
@@ -250,7 +353,7 @@ void AEnemyCharacter::Tick(float DeltaSeconds)
 		}
 		GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 		const FVector ToTarget = (Target->GetActorLocation() - Me).GetSafeNormal2D();
-		const bool bInRange = Kind == EEnemyKind::Gunner ? Dist < AttackRange && CanSee(Target) : Dist < AttackRange && bReachable;
+		const bool bInRange = Kind == EEnemyKind::Boss ? (Dist < AttackRange && bReachable) || (Dist < 7500.f && CanSee(Target)) : Kind == EEnemyKind::Gunner ? Dist < AttackRange && CanSee(Target) : Dist < AttackRange && bReachable;
 
 		if (bInRange && Now >= NextAttackTime)
 		{
@@ -310,6 +413,11 @@ void AEnemyCharacter::Tick(float DeltaSeconds)
 
 void AEnemyCharacter::Strike(ACombatCharacter* Target)
 {
+	if (Kind == EEnemyKind::Boss)
+	{
+		BossStrike(Target);
+		return;
+	}
 	FCombatHit Hit;
 	Hit.Damage = AttackDamage;
 	Hit.StunTime = 0.3f;
@@ -350,9 +458,104 @@ void AEnemyCharacter::Strike(ACombatCharacter* Target)
 	}
 }
 
+void AEnemyCharacter::BossStrike(ACombatCharacter* Target)
+{
+	UWorld* World = GetWorld();
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const FVector Aim = Target->GetActorLocation();
+	FCombatHit Hit;
+	Hit.Damage = AttackDamage;
+	Hit.StunTime = 0.35f;
+	Hit.HitStop = 0.05f;
+	const TWeakObjectPtr<AEnemyCharacter> Self(this);
+	if (FVector::Dist2D(Aim, Feet) < 1000.f && Aim.Z - Feet.Z < 900.f)
+	{
+		// Slam: everything on the ground nearby is thrown clear.
+		PlayOneShot(HeavyAttackAnim ? HeavyAttackAnim.Get() : AttackAnim.Get());
+		FTimerHandle Land;
+		GetWorldTimerManager().SetTimer(Land, [Self, Feet, Hit]()
+		{
+			if (!Self.IsValid() || Self->IsDead()) { return; }
+			APowerEffect::Play(EPowerEffect::Quake, Self.Get(), Feet, 1.3f, nullptr, FVector::ZeroVector, 2.f);
+			AHeroFX::SpawnShockwave(Self->GetWorld(), Feet + FVector(0.f, 0.f, 20.f), 950.f, FLinearColor(1.f, 0.18f, 0.06f), 0.5f);
+			AHeroFX::Sound(Self->GetWorld(), Feet, EHeroCue::Rupture, 0.6f);
+			HeroCombat::HitSphere(Self.Get(), Feet + FVector(0.f, 0.f, 100.f), 900.f, Hit, 1300.f, 600.f);
+			if (AHeroCharacter* Hero = Cast<AHeroCharacter>(UGameplayStatics::GetPlayerPawn(Self.Get(), 0))) { Hero->CameraKick(10.f); }
+		}, 0.35f, false);
+		return;
+	}
+	if (Aim.Z - Feet.Z > 1100.f)
+	{
+		// The hero is airborne: a burst of aimed bolts from the shoulder guns.
+		for (int32 i = 0; i < (bEnraged ? 5 : 3); ++i)
+		{
+			FTimerHandle Shot;
+			GetWorldTimerManager().SetTimer(Shot, [Self, i, Hit]()
+			{
+				ACombatCharacter* Prey = Self.IsValid() && !Self->IsDead() ? Self->GetTarget() : nullptr;
+				if (!Prey) { return; }
+				const FVector Muzzle = Self->GetMesh()->GetSocketLocation(TEXT("spine_05")) + Self->GetActorRightVector() * (i % 2 ? 85.f : -85.f) + FVector(0.f, 0.f, 110.f);
+				const bool bHits = FMath::FRand() < 0.55f && !Prey->IsInvulnerable() && Self->CanSee(Prey);
+				const FVector End = Prey->GetActorLocation() + (bHits ? FVector::ZeroVector : FMath::VRand() * 400.f);
+				AHeroFX::SpawnBeam(Self->GetWorld(), Muzzle, End, FLinearColor(1.f, 0.12f, 0.08f), 22.f, 0.22f);
+				AHeroFX::Sound(Self->GetWorld(), Muzzle, EHeroCue::Fling, 0.7f);
+				FCombatHit Bolt = Hit;
+				Bolt.Damage *= 0.4f;
+				if (bHits) { Prey->ReceiveHit(Bolt, Self.Get()); }
+			}, 0.02f + 0.2f * i, false);
+		}
+		return;
+	}
+	// Barrage: shells rain round the hero; each spot is ringed before it lands, so keep moving.
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(BossShell), false, this);
+	for (int32 i = 0; i < (bEnraged ? 9 : 6); ++i)
+	{
+		FTimerHandle Launch;
+		GetWorldTimerManager().SetTimer(Launch, [Self, Query, Hit, i]()
+		{
+			ACombatCharacter* Prey = Self.IsValid() && !Self->IsDead() ? Self->GetTarget() : nullptr;
+			if (!Prey) { return; }
+			// Leads the hero a little; every third shell is aimed dead on.
+			FVector At = Prey->GetActorLocation() + Prey->GetVelocity() * 0.45f + (i % 3 ? FVector(FMath::FRandRange(-520.f, 520.f), FMath::FRandRange(-520.f, 520.f), 0.f) : FVector::ZeroVector);
+			FHitResult Floor;
+			if (Self->GetWorld()->LineTraceSingleByChannel(Floor, At + FVector(0.f, 0.f, 100.f), At - FVector(0.f, 0.f, 3000.f), ECC_WorldStatic, Query)) { At = Floor.ImpactPoint; }
+			const FVector From = Self->GetMesh()->GetSocketLocation(TEXT("spine_05"));
+			APowerEffect::Play(EPowerEffect::Meteor, Self.Get(), At, 1.75f, nullptr, FMath::Lerp(At, From, 0.35f) + FVector(0.f, 0.f, 2400.f), 0.75f);
+			FTimerHandle Impact;
+			Self->GetWorldTimerManager().SetTimer(Impact, [Self, At, Hit]()
+			{
+				if (!Self.IsValid()) { return; }
+				FCombatHit Shell = Hit;
+				Shell.Damage *= 0.55f;
+				HeroCombat::HitSphere(Self.Get(), At + FVector(0.f, 0.f, 60.f), 270.f, Shell, 600.f, 380.f);
+				AHeroFX::Sound(Self->GetWorld(), At, EHeroCue::Rupture, 1.15f);
+			}, APowerEffect::MeteorFall, false);
+		}, 0.02f + 0.22f * i, false);
+	}
+}
+
 float AEnemyCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 {
 	const float Dealt = Super::ReceiveHit(Hit, Source);
+	if (Kind == EEnemyKind::Boss)
+	{
+		// Shrugs off blows. At half health it burns brighter, attacks faster and calls for help.
+		if (!IsDead() && !bEnraged && Health < MaxHealth * 0.5f)
+		{
+			bEnraged = true;
+			AttackCooldown = 1.7f;
+			WindUpTime = 0.8f;
+			GetCharacterMovement()->MaxWalkSpeed = MoveSpeed = 680.f;
+			AHeroFX::SpawnShockwave(GetWorld(), GetActorLocation(), 1500.f, FLinearColor(1.f, 0.05f, 0.1f), 0.8f);
+			AHeroFX::Sound(GetWorld(), GetActorLocation(), EHeroCue::Rupture, 0.5f);
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const FVector Beside = GetActorLocation() + FRotator(0.f, 120.f * i, 0.f).RotateVector(FVector(700.f, 0.f, -180.f));
+				if (AEnemyCharacter* Bot = Spawn(GetWorld(), i ? EEnemyKind::Soldier : EEnemyKind::Gunner, Beside)) { Bot->Hunt(); }
+			}
+		}
+		return Dealt;
+	}
 	if (Dealt > 0.f && !IsDead())
 	{
 		// A later hit supersedes both the attack clip and any pending get-up.
@@ -453,7 +656,7 @@ void AEnemyCharacter::TickOverload(float DeltaSeconds)
 		return;
 	}
 	StateTime += DeltaSeconds;
-	const float Fuse = (Kind == EEnemyKind::Heavy ? 1.1f : 0.7f) * FuseScale;
+	const float Fuse = Kind == EEnemyKind::Boss ? 2.4f : (Kind == EEnemyKind::Heavy ? 1.1f : 0.7f) * FuseScale;
 	const float Alpha = FMath::Clamp(StateTime / Fuse, 0.f, 1.f);
 	if (Shell)
 	{
@@ -471,8 +674,8 @@ void AEnemyCharacter::TickOverload(float DeltaSeconds)
 		return;
 	}
 	bBurst = true;
-	const FLinearColor Eye = Kind == EEnemyKind::Gunner ? FLinearColor(1.f, 0.75f, 0.05f) : FLinearColor(1.f, 0.07f, 0.03f);
-	if (ARobotWreck::Burst(GetMesh(), GetVelocity(), Kind == EEnemyKind::Heavy ? 1.5f : 1.f, Eye))
+	const FLinearColor Eye = EyeColor(Kind);
+	if (ARobotWreck::Burst(GetMesh(), GetVelocity(), Kind == EEnemyKind::Boss ? 3.2f : Kind == EEnemyKind::Heavy ? 1.5f : 1.f, Eye))
 	{
 		GetMesh()->SetVisibility(false, true);
 		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);

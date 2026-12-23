@@ -73,6 +73,16 @@ public:
 	bool IsPowerMenuOpen() const { return bMenuOpen; }
 	void TogglePowerMenu();
 	/** Power picked in the menu, waiting for a key to be bound to (INDEX_NONE = none). */
+	/** Experience: missions and destroyed robots. Each rank adds 2% attack, up to rank 25. */
+	void MissionDone(int32 Pay);
+	void RobotsDestroyed(int32 Count);
+	int32 GetRank() const;
+	/** 0..1 of the way to the next rank. */
+	float GetRankProgress() const;
+	/** Debug: start a mission here. 0 rescue, 1 chase, 2 hold, 3 boss. */
+	UFUNCTION(Exec)
+	void HvMission(int32 Kind);
+	void SaveProgress();
 	int32 GetSuit() const { return SuitIndex; }
 	void ChooseSuit(int32 Index);
 	/** Next suit (B). */
@@ -204,6 +214,12 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> SuitAction;
 	void OnSuit() { ChooseSuit(-1); }
 	int32 SuitIndex = 0;
+	UPROPERTY() TObjectPtr<class UHeroSave> Save;
+	void LoadProgress();
+	void AddXP(int32 Amount);
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	float NextSave = 30.f;
+	bool bKeepSave = true;
 	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
 	UPROPERTY() TObjectPtr<UInputAction> LanguageAction;
 	UPROPERTY() TObjectPtr<UInputAction> TimeAction;
