@@ -219,7 +219,31 @@ def plinth(k):
     k.ring("LightCyan", (0, 0, 246), 199, 7, 6, sides=8)
 
 
-BUILD = {"SM_TrainNose": lambda k: train(k, True), "SM_TrainCar": lambda k: train(k, False), "SM_Rail": rail, "SM_Pylon": pylon, "SM_Station": station,
+def crate(k):
+    """A 1 m supply crate, centred on the origin: heroes throw these."""
+    k.box("Dark", (0, 0, 0), (92, 92, 92), 5)
+    for a in (0, 1, 2):
+        for s in (1, -1):
+            for t in (1, -1):   # the twelve edges, as armoured rails
+                at, size = [0, 0, 0], [15, 15, 15]
+                at[(a + 1) % 3], at[(a + 2) % 3], size[a] = s * 43, t * 43, 72
+                k.box("Body", at, size, 4)
+    for i in range(8):
+        k.box("Dark", [(43 if i >> n & 1 else -43) for n in range(3)], (18, 18, 18), 4)
+    for a in (0, 1):
+        for s in (1, -1):
+            at, plate, strip = [0, 0, 6], [62, 62, 40], [44, 44, 4]
+            at[a], plate[a], strip[a] = s * 46, 6, 7
+            k.box("Accent", at, plate, 3)
+            k.box("LightCyan", (at[0], at[1], -24), strip, 1)
+            at[a], plate = s * 48.5, [26, 26, 9]
+            plate[a] = 4
+            k.box("Dark", (at[0], at[1], 16), plate, 2)
+    k.box("Accent", (0, 0, 46), (58, 58, 6), 3)
+    k.box("Dark", (0, 0, 49), (34, 8, 4), 2)
+
+
+BUILD = {"SM_Crate": crate, "SM_TrainNose": lambda k: train(k, True), "SM_TrainCar": lambda k: train(k, False), "SM_Rail": rail, "SM_Pylon": pylon, "SM_Station": station,
          "SM_RoofPad": roof_pad, "SM_RoofGarden": roof_garden, "SM_RadarBase": radar_base, "SM_RadarDish": radar_dish, "SM_Charger": charger,
          "SM_Planter": planter, "SM_Plinth": plinth}
 

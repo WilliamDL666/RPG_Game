@@ -16,6 +16,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "CityAtmosphere.h"
 #include "FluidMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -303,6 +304,26 @@ void AHeroCharacter::UpdateBodyLanguage(float DeltaSeconds)
 	const float Pace = FMath::Clamp(Speed / 900.f, 0.f, 1.2f);
 	Body->WantLegs = bUpperShot && bGround && Speed > 120.f && GetWorldTimerManager().IsTimerActive(OneShotTimer) ? 1.f : 0.f;
 	Body->WantLean = bGround ? FVector2D(FMath::Clamp(TurnRate * 0.075f * Pace, -20.f, 20.f), Pace * 7.f) : FVector2D::ZeroVector;
+
+	// A step sounds when a foot that was lifted comes back down.
+	const float Scale = GetActorScale3D().Z * GetMesh()->GetRelativeScale3D().Z;
+	const float Ground = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FName Feet[] = { TEXT("ball_l"), TEXT("ball_r") };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (!bGround || Speed < 60.f || !GetMesh()->DoesSocketExist(Feet[i])) { continue; }
+		const FVector Foot = GetMesh()->GetSocketLocation(Feet[i]);
+		const float Lift = (Foot.Z - Ground) / FMath::Max(0.1f, Scale);
+		if (Lift > 13.f) { bFootUp[i] = true; }
+		else if (Lift < 8.5f && bFootUp[i])
+		{
+			bFootUp[i] = false;
+			ACityAtmosphere::Play(this, TEXT("Step"), Foot, FMath::Clamp(0.16f + 0.16f * Pace, 0.f, 0.4f) * FMath::Sqrt(Scale), FMath::FRandRange(0.94f, 1.06f) / FMath::Sqrt(FMath::Sqrt(Scale)));
+		}
+	}
+	const bool bFalling = GetCharacterMovement()->IsFalling();
+	if (bWasFalling && bGround) { ACityAtmosphere::Play(this, TEXT("Land"), GetActorLocation(), 0.4f); }
+	bWasFalling = bFalling;
 
 	// Eyes on the crosshair, unless it is behind the back.
 	const FRotator Gaze = (GetControlRotation() - GetActorRotation()).GetNormalized();

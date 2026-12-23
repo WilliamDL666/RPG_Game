@@ -26,3 +26,6 @@ Content/NewYorkCity/
 SourceArt/Hero/Preview_*
 SourceArt/City/Landmarks/Preview_*
 SourceArt/Apex/Gear/Preview_*
+
+# Synthesised by Scripts/make_audio.py; the imported copies are in Content/Audio
+SourceArt/Audio/

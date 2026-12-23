@@ -31,6 +31,8 @@ public:
 	void SetHour(float NewHour);
 
 	float GetHour() const { return Hour; }
+	/** 0..1 each: clouds dim the sun, fog thickens the air. */
+	void SetWeather(float Rain, float Mist);
 
 private:
 	void Apply();
@@ -47,6 +49,7 @@ private:
 	float BaseSun = 10.f;
 	float BaseSky = 1.6f;
 	float BaseBias = 0.f;
+	float BaseDensity = 0.02f, Overcast = 0.f, Haze = 0.f;
 	float BaseYaw = -40.f;
 	FLinearColor BaseColor = FLinearColor::White;
 	FLinearColor BaseFog = FLinearColor::Black;

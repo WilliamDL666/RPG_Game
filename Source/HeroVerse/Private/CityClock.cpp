@@ -78,6 +78,7 @@ void ACityClock::BeginPlay()
 	{
 		Fog = It->GetComponent();
 		BaseFog = Fog->FogInscatteringLuminance;
+		BaseDensity = Fog->FogDensity;
 	}
 	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 	{
@@ -166,7 +167,7 @@ void ACityClock::Apply()
 	const float Night = 1.f - FMath::SmoothStep(-9.f, 1.f, Height);
 
 	Sun->SetActorRotation(FRotator(-Height, BaseYaw + (Hour - 15.5f) * 11.f, 0.f));
-	Sun->GetLightComponent()->SetIntensity(BaseSun * Day);
+	Sun->GetLightComponent()->SetIntensity(BaseSun * Day * (1.f - 0.88f * FMath::Max(Overcast, Haze * 0.95f)));
 	// Low sun turns gold, then orange.
 	const float Low = 1.f - FMath::SmoothStep(3.f, 24.f, Height);
 	Sun->GetLightComponent()->SetLightColor(FMath::Lerp(BaseColor, FLinearColor(1.f, 0.42f, 0.14f), Low));
@@ -184,7 +185,10 @@ void ACityClock::Apply()
 	if (Sky) { Sky->SetIntensity(FMath::Lerp(BaseSky, 3.4f, Night)); }
 	if (Fog)
 	{
-		Fog->SetFogInscatteringColor(FMath::Lerp(BaseFog, FLinearColor(0.004f, 0.007f, 0.016f), Night));
+		const float Murk = FMath::Max(Overcast * 0.6f, Haze);
+		const FLinearColor Air = FMath::Lerp(FMath::Lerp(BaseFog, FLinearColor(0.22f, 0.25f, 0.29f), Murk), FMath::Lerp(FLinearColor(0.004f, 0.007f, 0.016f), FLinearColor(0.010f, 0.014f, 0.024f), Murk), Night);
+		Fog->SetFogInscatteringColor(Air);
+		Fog->SetFogDensity(BaseDensity + 0.022f * Overcast + 0.16f * Haze);
 	}
 	if (Post)
 	{
@@ -192,6 +196,14 @@ void ACityClock::Apply()
 		Post->Settings.bOverride_AutoExposureBias = true;
 		Post->Settings.AutoExposureBias = BaseBias - 0.9f * Night - 0.5f * Low * Day;
 	}
+}
+
+void ACityClock::SetWeather(float Rain, float Mist)
+{
+	if (FMath::Abs(Rain - Overcast) < 0.004f && FMath::Abs(Mist - Haze) < 0.004f && (Rain > 0.f || Overcast == 0.f) && (Mist > 0.f || Haze == 0.f)) { return; }
+	Overcast = Rain;
+	Haze = Mist;
+	if (IsActorTickEnabled()) { Apply(); }
 }
 
 void ACityClock::TickLamps()

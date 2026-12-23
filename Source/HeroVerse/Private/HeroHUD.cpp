@@ -108,6 +108,14 @@ void AHeroHUD::DrawHUD()
 	{
 		DrawPowerMenu(PC, Hero);
 	}
+	if (PC->IsPauseOpen())
+	{
+		DrawPause(PC);
+	}
+	if (PC->GetCurtain() > 0.f)
+	{
+		DrawCurtain(PC);
+	}
 }
 
 UCityInfo* AHeroHUD::GetCity() const
@@ -221,6 +229,72 @@ void AHeroHUD::DrawObjectives(const AHeroPlayerController* PC)
 		Text(Row.Title, X + 50.f, RowY, 19.f, TitleColor);
 		Text(Row.Detail, X + 50.f, RowY + 24.f, 14.f, Dim);
 		RowY += 48.f;
+	}
+}
+
+void AHeroHUD::DrawCurtain(const AHeroPlayerController* PC)
+{
+	const float A = FMath::InterpEaseInOut(0.f, 1.f, PC->GetCurtain(), 2.f);
+	const float W = Canvas->ClipX / S, Mid = W * 0.5f, Y = RefHeight * 0.46f;
+	Rect(0.f, 0.f, W, RefHeight, FLinearColor(0.002f, 0.005f, 0.012f, A));
+	const float Spin = GetWorld()->GetRealTimeSeconds() * 70.f;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Arc(Mid, Y - 130.f, 62.f - i * 13.f, (i % 2 ? -Spin : Spin) + i * 50.f, 230.f - i * 45.f, WithAlpha(i == 1 ? HudGold : Cyan, A), 3.f);
+	}
+	Text(TEXT("H E R O V E R S E"), Mid, Y - 30.f, 64.f, WithAlpha(White, A), true);
+	Rect(Mid - 260.f, Y + 74.f, 520.f, 3.f, WithAlpha(Cyan, 0.2f * A));
+	Rect(Mid - 260.f, Y + 74.f, 520.f * PC->GetCurtainProgress(), 3.f, WithAlpha(Cyan, A));
+	Text(TEXT("Lighting the city"), Mid, Y + 92.f, 18.f, WithAlpha(Dim, A), true);
+	static const TCHAR* Tips[] = { TEXT("Press ESC for settings and keys"), TEXT("Press TAB to choose your four powers and your suit"), TEXT("Hold the right mouse button in the air to swing") };
+	Text(Tips[GetWorld()->GetUniqueID() % 3u], Mid, RefHeight - 110.f, 18.f, WithAlpha(HudGold, A), true);
+}
+
+void AHeroHUD::DrawPause(const AHeroPlayerController* PC)
+{
+	const float ScreenW = Canvas->ClipX / S, Mid = ScreenW * 0.5f;
+	Rect(0.f, 0.f, ScreenW, RefHeight, FLinearColor(0.f, 0.008f, 0.02f, 0.72f));
+	const TArray<AHeroPlayerController::FPauseRow>& Rows = PC->GetPauseRows();
+	const float W = 760.f, RowH = PC->IsKeyPage() ? 40.f : 46.f, H = Rows.Num() * RowH + 130.f;
+	const float X = Mid - W * 0.5f, Y = (RefHeight - H) * 0.5f;
+	Panel(X, Y, W, H, 0.9f);
+	Text(PC->IsKeyPage() ? TEXT("Key bindings") : TEXT("PAUSED"), Mid, Y + 26.f, 32.f, HudGold, true);
+	Rect(Mid - 60.f, Y + 72.f, 120.f, 2.f, HudGold);
+
+	float MX = -1.f, MY = -1.f;
+	PC->GetMousePosition(MX, MY);
+	const FVector2D Mouse(MX / S, MY / S);
+	const bool bMoved = !Mouse.Equals(LastMouse, 0.5f);
+	LastMouse = Mouse;
+	PauseHover = INDEX_NONE;
+	for (int32 i = 0; i < Rows.Num(); ++i)
+	{
+		const float RY = Y + 92.f + i * RowH;
+		if (Mouse.X > X + 30.f && Mouse.X < X + W - 30.f && Mouse.Y >= RY && Mouse.Y < RY + RowH)
+		{
+			PauseHover = i;
+			bPauseHoverLeft = Rows[i].bChange && Mouse.X > X + W - 330.f && Mouse.X < X + W - 185.f;
+			// The mouse takes the highlight only when it moves, so it does not fight the arrow keys.
+			if (bMoved) { const_cast<AHeroPlayerController*>(PC)->PauseRow = i; }
+		}
+		const bool bOn = PC->PauseRow == i;
+		if (bOn)
+		{
+			Rect(X + 30.f, RY + 2.f, W - 60.f, RowH - 4.f, WithAlpha(Cyan, 0.16f));
+			Rect(X + 30.f, RY + 2.f, 4.f, RowH - 4.f, Cyan);
+		}
+		const float TY = RY + (RowH - 27.f) * 0.5f;
+		Text(Rows[i].Label, X + 56.f, TY, 20.f, bOn ? White : Dim);
+		if (!Rows[i].Value.IsEmpty())
+		{
+			const float VX = X + W - 190.f;
+			Text(Rows[i].Value, VX, TY, 20.f, bOn ? Cyan : White, true);
+			if (Rows[i].bChange)
+			{
+				Text(TEXT("<"), VX - 120.f, TY, 20.f, bOn ? Cyan : Dim, true);
+				Text(TEXT(">"), VX + 120.f, TY, 20.f, bOn ? Cyan : Dim, true);
+			}
+		}
 	}
 }
 
@@ -539,7 +613,8 @@ void AHeroHUD::DrawWaypoint(const AHeroPlayerController* PC, const AHeroCharacte
 
 void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 {
-	static const TCHAR* Keys[] = { TEXT("Q"), TEXT("E"), TEXT("R"), TEXT("T") };
+	const AHeroPlayerController* KeySource = Cast<AHeroPlayerController>(GetOwningPlayerController());
+	const FString Keys[] = { KeySource->SlotKey(0), KeySource->SlotKey(1), KeySource->SlotKey(2), KeySource->SlotKey(3) };
 	const float CX = Canvas->ClipX / S * 0.5f;
 	const float CY = RefHeight - 118.f;
 	const float R = 44.f;
@@ -827,7 +902,8 @@ float AHeroHUD::WrappedText(const FString& InStr, float X, float Y, float Size, 
 
 void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharacter* Hero)
 {
-	static const TCHAR* Keys[] = { TEXT("Q"), TEXT("E"), TEXT("R"), TEXT("T") };
+	const AHeroPlayerController* KeySource = Cast<AHeroPlayerController>(GetOwningPlayerController());
+	const FString Keys[] = { KeySource->SlotKey(0), KeySource->SlotKey(1), KeySource->SlotKey(2), KeySource->SlotKey(3) };
 	const AHeroCharacter* Base = PC->GetBaseHeroDefaults();
 	if (!Base)
 	{
@@ -1001,25 +1077,19 @@ void AHeroHUD::DrawPowerMenu(const AHeroPlayerController* PC, const AHeroCharact
 
 void AHeroHUD::DrawMovementReadout(const AHeroCharacter* Hero)
 {
-	const float X = 30.f, Y = RefHeight - 160.f;
-	Panel(X, Y, 360.f, 128.f, 0.5f);
-
-	FString Status = Hero->GetStatusText().ToUpper();
-	if (Status.IsEmpty())
-	{
-		Status = TEXT("READY");
-	}
-	Text(Status, X + 20.f, Y + 12.f, 18.f, Hero->HeroColor);
-
+	// One slim strip: how fast, how high, and the state only when there is something to say.
+	const float X = 30.f, Y = RefHeight - 74.f;
 	const int32 Kmh = FMath::RoundToInt(Hero->GetVelocity().Size() * 0.036f);
-	Text(TEXT("SPEED"), X + 20.f, Y + 48.f, 15.f, Dim);
-	Text(FString::Printf(TEXT("%d"), Kmh), X + 90.f, Y + 36.f, 36.f, Cyan);
-	Text(TEXT("km/h"), X + 92.f + TextWidth(FString::FromInt(Kmh), 36.f), Y + 52.f, 15.f, Cyan);
-
 	const int32 Height = FMath::Max(0, FMath::RoundToInt(Hero->GetActorLocation().Z / 100.f));
-	Text(FString::Printf(TEXT("ALT %d m"), Height), X + 250.f, Y + 48.f, 15.f, Dim);
-
-	Text(FString::Printf(TEXT("RMB  %s"), *Hero->GetTraversalHint()), X + 20.f, Y + 94.f, 13.f, White);
+	Panel(X, Y, 236.f, 46.f, 0.45f);
+	const FString Fast = FString::FromInt(Kmh);
+	Text(Fast, X + 18.f, Y + 8.f, 24.f, Cyan);
+	Text(TEXT("km/h"), X + 22.f + TextWidth(Fast, 24.f), Y + 19.f, 13.f, Dim);
+	Text(FString::Printf(TEXT("ALT %d m"), Height), X + 138.f, Y + 16.f, 15.f, White);
+	const FString Status = Hero->GetStatusText().ToUpper();
+	if (!Status.IsEmpty()) { Text(Status, X + 4.f, Y - 26.f, 16.f, Hero->HeroColor); }
+	const float Hints = FMath::Clamp((40.f - GetWorld()->GetTimeSeconds()) / 4.f, 0.f, 1.f);
+	if (Hints > 0.f) { Text(FString::Printf(TEXT("RMB  %s"), *Hero->GetTraversalHint()), X + 4.f, Y + 50.f, 12.f, WithAlpha(Dim, Hints)); }
 }
 
 bool AHeroHUD::ToScreen(const AHeroPlayerController* PC, const FVector& World, FVector2D& Out) const

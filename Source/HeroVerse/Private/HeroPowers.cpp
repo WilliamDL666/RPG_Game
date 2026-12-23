@@ -113,7 +113,15 @@ void AHero_Prime::ToggleFlight()
 	{
 		ReleaseTraversal();
 		Move->SetMovementMode(MOVE_Flying);
+		// Kick off the ground, or just catch the fall.
+		if (GetWorld()->LineTraceTestByChannel(GetActorLocation(),GetActorLocation()-FVector(0,0,220),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(PrimeLiftOff),false,this)))
+		{
+			AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,86),320.f,HeroColor,.45f);
+			AddCameraShake(5.f);
+		}
 		Move->Velocity.Z=1040.f;
+		FlightYaw=GetActorRotation().Yaw;
+		FlightTime=0.f;
 		Move->bOrientRotationToMovement=false;
 		Move->BrakingDecelerationFlying=2300.f;
 		PlayPose(Casts[FreeFlight],true);
@@ -126,7 +134,6 @@ void AHero_Prime::ToggleFlight()
 		Move->bOrientRotationToMovement=true;
 		Move->Velocity=Move->Velocity.GetClampedToMaxSize(1300);
 		ResumeLocomotion();
-		ResetMeshTransform();
 	}
 	UE_LOG(LogTemp,Log,TEXT("HeroVerse: free flight %d at %s"),bInFlight,*GetActorLocation().ToString());
 }
@@ -196,18 +203,45 @@ FString AHero_Prime::GetTraversalHint() const
 	return bInFlight ? TEXT("Space up  |  Ctrl down  |  Shift boost") : Super::GetTraversalHint();
 }
 
+void AHero_Prime::PoseFlight(float Dt)
+{
+	if (!bInFlight && FlightTilt.IsNearlyZero(.6)) { return; }
+	FVector2D Want=FVector2D::ZeroVector;
+	float Bob=0.f;
+	if (bInFlight)
+	{
+		FlightTime+=Dt;
+		const float Yaw=GetActorRotation().Yaw;
+		const float Turn=Dt>0.f ? FMath::FindDeltaAngleDegrees(FlightYaw,Yaw)/Dt : 0.f;
+		FlightYaw=Yaw;
+		const FVector V=GetVelocity();
+		const float Pace=FMath::Clamp(V.Size()/2400.f,0.f,2.f);
+		// Upright in a hover, chest down at cruise, flat out under boost, and nose along the path when climbing or diving.
+		const float Along=FMath::RadiansToDegrees(FMath::Atan2(V.Z,FMath::Max(1.,V.Size2D())));
+		Want.X=FMath::Min(Pace,1.f)*56.f+FMath::Max(0.f,Pace-1.f)*22.f-Along*.55f*FMath::Min(Pace,1.f);
+		if (V.Size2D()<300.f) { Want.X=FMath::Clamp(Want.X,-8.f,12.f); }
+		Want.Y=FMath::Clamp(Turn*.2f*FMath::Min(Pace,1.f)+LastMoveInput.X*15.f*FMath::Min(Pace,1.f),-46.f,46.f);
+		Bob=FMath::Sin(FlightTime*2.1f)*5.f*(1.f-FMath::Min(1.f,Pace*2.f));
+	}
+	else if (GetCharacterMovement()->MovementMode==MOVE_Flying) { FlightTilt=FVector2D::ZeroVector; return; } // a web line or wall has the body now
+	FlightTilt.X=FMath::FInterpTo(FlightTilt.X,Want.X,Dt,bInFlight ? 4.5f : 9.f);
+	FlightTilt.Y=FMath::FInterpTo(FlightTilt.Y,Want.Y,Dt,bInFlight ? 3.6f : 9.f);
+	if (!bInFlight && FlightTilt.IsNearlyZero(.6)) { FlightTilt=FVector2D::ZeroVector; ResetMeshTransform(); return; }
+	const FQuat Tilt=FRotator(-FlightTilt.X,0,FlightTilt.Y).Quaternion();
+	GetMesh()->SetRelativeLocationAndRotation(Tilt.RotateVector(FVector(0,0,-96))+FVector(0,0,Bob),Tilt*FRotator(0,-90,0).Quaternion());
+}
+
 void AHero_Prime::TickPowers(float Dt)
 {
+	PoseFlight(Dt);
 	if (bInFlight && (!Loadout.Contains(FreeFlight) || IsDead())) { ToggleFlight(); }
 	if (bInFlight)
 	{
 		auto* Move=GetCharacterMovement();
-		Move->MaxFlySpeed=bSprinting ? 4800.f : 2400.f;
+		Move->MaxFlySpeed=FMath::FInterpTo(Move->MaxFlySpeed,bSprinting ? 4800.f : 2400.f,Dt,2.6f);
 		AddMovementInput(FVector::UpVector,float(bRise)-float(bSink));
 		SetActorRotation(FRotator(0,GetControlRotation().Yaw,0));
 		const double Lean=FMath::Clamp(GetVelocity().Size2D()/2400.,0.,1.);
-		const auto Tilt=FRotator(-Lean*59.,0,LastMoveInput.X*Lean*17.).Quaternion();
-		GetMesh()->SetRelativeLocationAndRotation(Tilt.RotateVector(FVector(0,0,-96)),Tilt*FRotator(0,-90,0).Quaternion());
 		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView,BaseFieldOfView+float(Lean)*14.f,Dt,4.f));
 		if (bSink && GetWorld()->LineTraceTestByChannel(GetActorLocation(),GetActorLocation()-FVector(0,0,128),ECC_Visibility,
 			FCollisionQueryParams(SCENE_QUERY_STAT(PrimeLand),false,this))) { ToggleFlight(); }

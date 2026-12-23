@@ -128,6 +128,10 @@ private:
 	TWeakObjectPtr<APowerEffect> WellAura;
 	float HoldTime = 0.f;
 	bool bInFlight = false;
+	/** How the flying body is held: pitch forward, roll into turns. Eased, so it never snaps. */
+	FVector2D FlightTilt = FVector2D::ZeroVector;
+	float FlightYaw = 0.f, FlightTime = 0.f;
+	void PoseFlight(float Dt);
 	bool bRise = false;
 	bool bSink = false;
 	float WellRemaining = 0.f;

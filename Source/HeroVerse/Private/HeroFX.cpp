@@ -6,6 +6,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "ProceduralMeshComponent.h"
+#include "HeroSettings.h"
 #include "Sound/SoundWave.h"
 
 namespace
@@ -78,7 +79,7 @@ void AHeroFX::Sound(UWorld* World, FVector At, EHeroCue Cue, float Pitch)
 	{
 		if (auto* Clip = VanguardAsset<USoundWave>(Names[int32(Cue)]))
 		{
-			UGameplayStatics::PlaySoundAtLocation(World, Clip, At, .55f, Pitch);
+			UGameplayStatics::PlaySoundAtLocation(World, Clip, At, .7f * FHeroSettings::Get().EffectsVolume(), Pitch);
 		}
 	}
 }

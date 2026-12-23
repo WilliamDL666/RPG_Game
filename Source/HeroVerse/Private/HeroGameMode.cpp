@@ -25,6 +25,7 @@
 #include "HeroPlayerController.h"
 #include "MissionDirector.h"
 #include "SkyTraffic.h"
+#include "CityAtmosphere.h"
 #include "CityClock.h"
 
 AHeroGameMode::AHeroGameMode()
@@ -49,6 +50,7 @@ void AHeroGameMode::StartPlay()
 	if (!TActorIterator<AMissionDirector>(GetWorld()))
 	{
 		GetWorld()->SpawnActor<AMissionDirector>();
+		GetWorld()->SpawnActor<ACityAtmosphere>();
 	}
 	if (!TActorIterator<ACityClock>(GetWorld()))
 	{
@@ -176,12 +178,22 @@ void AHeroGameMode::EnsureWorldSetup()
 void AHeroGameMode::SpawnCrates()
 {
 	UWorld* World = GetWorld();
-	const FLinearColor Colors[] = {
-		// Weathered wood tones, to sit in with the old city.
-		FLinearColor(0.32f, 0.2f, 0.1f),
-		FLinearColor(0.42f, 0.28f, 0.14f),
-		FLinearColor(0.25f, 0.16f, 0.09f),
-		FLinearColor(0.5f, 0.38f, 0.22f),
+	UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/City/Landmarks/SM_Crate.SM_Crate"));
+	if (!Model) { return; }
+	// Four liveries: blue, orange, green and white panels.
+	const FLinearColor Colors[] = { FLinearColor(0.03f, 0.12f, 0.36f), FLinearColor(0.55f, 0.16f, 0.015f), FLinearColor(0.04f, 0.17f, 0.09f), FLinearColor(0.4f, 0.42f, 0.45f) };
+	TMap<FString, UMaterialInterface*> Paint;
+	const auto Dress = [&Paint, World, &Colors](const FString& Slot, int32 Livery) -> UMaterialInterface*
+	{
+		UMaterialInterface*& Material = Paint.FindOrAdd(Slot.Contains(TEXT("Accent")) ? FString::Printf(TEXT("Accent%d"), Livery) : Slot);
+		if (!Material)
+		{
+			Material = Slot.Contains(TEXT("Light")) ? HeroVisuals::MakeGlow(World, FLinearColor(0.16f, 0.7f, 1.f), 6.f)
+				: Slot.Contains(TEXT("Accent")) ? HeroVisuals::MakeSolid(World, Colors[Livery], 0.4f, 0.38f)
+				: Slot.Contains(TEXT("Dark")) ? HeroVisuals::MakeSolid(World, FLinearColor(0.025f, 0.028f, 0.034f), 0.6f, 0.45f)
+				: HeroVisuals::MakeSolid(World, FLinearColor(0.2f, 0.21f, 0.23f), 0.7f, 0.36f);
+		}
+		return Material;
 	};
 
 	// Scattered on open ground around the start.
@@ -200,8 +212,10 @@ void AHeroGameMode::SpawnCrates()
 		}
 		UStaticMeshComponent* Mesh = Crate->GetStaticMeshComponent();
 		Mesh->SetMobility(EComponentMobility::Movable);
-		Mesh->SetStaticMesh(HeroVisuals::ChamferCube());
-		Mesh->SetMaterial(0, HeroVisuals::MakeSolid(Crate, Colors[Rng.RandRange(0, UE_ARRAY_COUNT(Colors) - 1)], 0.2f, 0.6f));
+		Mesh->SetStaticMesh(Model);
+		const int32 Livery = Rng.RandRange(0, UE_ARRAY_COUNT(Colors) - 1);
+		const TArray<FName> Slots = Mesh->GetMaterialSlotNames();
+		for (int32 k = 0; k < Slots.Num(); ++k) { Mesh->SetMaterial(k, Dress(Slots[k].ToString(), Livery)); }
 		Crate->SetActorScale3D(FVector(Size));
 		Mesh->SetCollisionProfileName(UCollisionProfile::PhysicsActor_ProfileName);
 		Mesh->SetSimulatePhysics(true);

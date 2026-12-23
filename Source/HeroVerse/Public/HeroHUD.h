@@ -20,10 +20,16 @@ class HEROVERSE_API AHeroHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+	/** Pause menu row under the cursor, and whether the cursor is on its "less" arrow. */
+	int32 PauseHover = INDEX_NONE;
+	bool bPauseHoverLeft = false;
+	FVector2D LastMouse = FVector2D::ZeroVector;
 
 private:
 	void DrawHeroPanel(const AHeroCharacter* Hero);
 	void DrawMission();
+	void DrawCurtain(const AHeroPlayerController* PC);
+	void DrawPause(const AHeroPlayerController* PC);
 	/** The mission marker when there is one, otherwise the tallest tower. */
 	bool GetGoal(const AHeroPlayerController* PC, FVector& Out) const;
 	void DrawObjectives(const AHeroPlayerController* PC);

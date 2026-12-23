@@ -24,7 +24,7 @@ for path, DEST in found:
         ui.set_editor_property(key, value)
     data = ui.get_editor_property("static_mesh_import_data")
     data.set_editor_property("combine_meshes", True)
-    data.set_editor_property("auto_generate_collision", False)
+    data.set_editor_property("auto_generate_collision", name == "SM_Crate")
     task = unreal.AssetImportTask()
     for key, value in (("filename", path), ("destination_path", DEST), ("destination_name", name), ("automated", True), ("replace_existing", True), ("options", ui)):
         task.set_editor_property(key, value)
@@ -34,6 +34,8 @@ for path, DEST in found:
         unreal.log_error("HeroVerse: %s import failed" % name)
         continue
     mesh.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    if name == "SM_Crate":   # it falls and is thrown, which needs a simple shape
+        mesh.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
     slots = [str(m.get_editor_property("material_slot_name")) for m in mesh.get_editor_property("static_materials")]
     unreal.log("HeroVerse: imported %s, slots %s, bounds %s" % (name, slots, mesh.get_bounds().box_extent))

@@ -18,7 +18,13 @@
 #include "HeroVisuals.h"
 #include "HeroHUD.h"
 #include "CivilianCharacter.h"
+#include "CityAtmosphere.h"
+#include "GameFramework/GameUserSettings.h"
+#include "HeroHUD.h"
+#include "HeroLocale.h"
 #include "HeroSave.h"
+#include "HeroSettings.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "HeroSuits.h"
 #include "MissionDirector.h"
 #include "Kismet/GameplayStatics.h"
@@ -485,19 +491,21 @@ void AHeroPlayerController::HvPerf(const FString& Label, int32 Frames)
 {
 	TSharedRef<TArray<double>> Times = MakeShared<TArray<double>>();
 	TSharedRef<double> Last = MakeShared<double>(FPlatformTime::Seconds());
-	TSharedRef<double> Gpu = MakeShared<double>(0.0);
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Label, Frames, Times, Last, Gpu](float)
+	TSharedRef<double> Gpu = MakeShared<double>(0.0), Game = MakeShared<double>(0.0), Draw = MakeShared<double>(0.0);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Label, Frames, Times, Last, Gpu, Game, Draw](float)
 	{
 		const double Now = FPlatformTime::Seconds();
 		Times->Add((Now - *Last) * 1000.0);
 		*Last = Now;
 		*Gpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+		*Game += FPlatformTime::ToMilliseconds(GGameThreadTime);
+		*Draw += FPlatformTime::ToMilliseconds(GRenderThreadTime);
 		if (Times->Num() < Frames) { return true; }
 		double Sum = 0.0;
 		for (const double T : *Times) { Sum += T; }
 		Times->Sort();
-		UE_LOG(LogTemp, Log, TEXT("HeroVerse: perf %s: %.1f ms avg (%.0f fps), slowest 5%% %.1f ms, worst %.1f ms, GPU %.1f ms, %d frames"), *Label,
-			Sum / Frames, 1000.0 * Frames / Sum, (*Times)[Frames * 95 / 100], Times->Last(), *Gpu / Frames, Frames);
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: perf %s: %.1f ms avg (%.0f fps), slowest 5%% %.1f ms, worst %.1f ms, game %.1f, draw %.1f, GPU %.1f ms, %d frames"), *Label,
+			Sum / Frames, 1000.0 * Frames / Sum, (*Times)[Frames * 95 / 100], Times->Last(), *Game / Frames, *Draw / Frames, *Gpu / Frames, Frames);
 		return false;
 	}));
 }
@@ -734,6 +742,7 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 			if (*It != GetPawn()) { It->SetInLens(FVector::DistSquared2D(Eye, It->GetActorLocation()) < FMath::Square(95.f * It->GetActorScale3D().X) && FMath::Abs(Eye.Z - It->GetActorLocation().Z) < 130.f * It->GetActorScale3D().X); }
 		}
 	}
+	TickCurtain();
 	TestTime += DeltaTime;
 	RunDebugScript();
 	if (PendingForm != INDEX_NONE && Now>=TransferAt)
@@ -940,6 +949,271 @@ void AHeroPlayerController::CreateInputAssets()
 		}
 		HeroAbilityActions.Add(Action);
 	}
+	LoadBindings();
+}
+
+// ---------------------------------------------------------------------------
+// Pause menu and key bindings
+
+void AHeroPlayerController::LoadBindings()
+{
+	Bindings = {
+		{ TEXT("Jump"), TEXT("Jump"), JumpAction, EKeys::SpaceBar }, { TEXT("Sprint"), TEXT("Sprint"), SprintAction, EKeys::LeftShift },
+		{ TEXT("Attack"), TEXT("Attack"), AttackAction, EKeys::LeftMouseButton }, { TEXT("Movement power"), TEXT("Move"), AbilityAction, EKeys::RightMouseButton },
+		{ TEXT("Dodge / descend"), TEXT("Descend"), DescendAction, EKeys::LeftControl }, { TEXT("Dive"), TEXT("Dive"), DiveAction, EKeys::X },
+		{ TEXT("Zip to point"), TEXT("Zip"), ZipAction, EKeys::MiddleMouseButton },
+		{ TEXT("Power slot 1"), TEXT("Power1"), HeroAbilityActions[0], EKeys::Q }, { TEXT("Power slot 2"), TEXT("Power2"), HeroAbilityActions[1], EKeys::E },
+		{ TEXT("Power slot 3"), TEXT("Power3"), HeroAbilityActions[2], EKeys::R }, { TEXT("Power slot 4"), TEXT("Power4"), HeroAbilityActions[3], EKeys::T },
+		{ TEXT("Powers and suits"), TEXT("Menu"), MenuAction, EKeys::Tab }, { TEXT("Next suit"), TEXT("Suit"), SuitAction, EKeys::B },
+		{ TEXT("Change back"), TEXT("Revert"), RevertAction, EKeys::V }, { TEXT("Camera view"), TEXT("View"), ViewAction, EKeys::C },
+		{ TEXT("Board / leave mech"), TEXT("Board"), BoardAction, EKeys::F }, { TEXT("Mech transform"), TEXT("Convert"), ConvertAction, EKeys::G },
+		{ TEXT("Skip time"), TEXT("Time"), TimeAction, EKeys::N } };
+	for (int32 i = 0; i < Bindings.Num(); ++i)
+	{
+		FString Saved;
+		if (GConfig->GetString(TEXT("HeroVerse"), *FString::Printf(TEXT("Key_%s"), Bindings[i].Id), Saved, GGameUserSettingsIni) && FKey(*Saved).IsValid())
+		{
+			MappingContext->UnmapKey(Bindings[i].Action.Get(), Bindings[i].Key);
+			Bindings[i].Key = FKey(*Saved);
+			MappingContext->MapKey(Bindings[i].Action.Get(), Bindings[i].Key);
+		}
+	}
+}
+
+void AHeroPlayerController::Rebind(int32 Index, const FKey& Key)
+{
+	if (!Bindings.IsValidIndex(Index)) { return; }
+	const FKey Old = Bindings[Index].Key;
+	const auto Give = [this](FBinding& Binding, const FKey& New)
+	{
+		MappingContext->UnmapKey(Binding.Action.Get(), Binding.Key);
+		Binding.Key = New;
+		MappingContext->MapKey(Binding.Action.Get(), New);
+		GConfig->SetString(TEXT("HeroVerse"), *FString::Printf(TEXT("Key_%s"), Binding.Id), *New.ToString(), GGameUserSettingsIni);
+	};
+	// Whoever had the key gets the old one: nothing is ever left without a key.
+	for (FBinding& Other : Bindings)
+	{
+		if (&Other != &Bindings[Index] && Other.Key == Key) { Give(Other, Old); }
+	}
+	Give(Bindings[Index], Key);
+	GConfig->Flush(false, GGameUserSettingsIni);
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		Subsystem->RequestRebuildControlMappings();
+	}
+}
+
+FString AHeroPlayerController::SlotKey(int32 Slot) const
+{
+	return Bindings.IsValidIndex(7 + Slot) ? Bindings[7 + Slot].Key.GetDisplayName(false).ToString().ToUpper() : FString();
+}
+
+void AHeroPlayerController::SetPauseOpen(bool bOpen)
+{
+	if (bOpen == bPauseOpen) { return; }
+	if (bOpen && bMenuOpen) { TogglePowerMenu(); }
+	bPauseOpen = bOpen;
+	bKeyPage = bAwaitKey = false;
+	PauseRow = 0;
+	if (AHeroCharacter* Hero = GetHero(); Hero && bOpen) { Hero->HandleSprint(false); Hero->HandleJumpReleased(); Hero->HandleAbilityReleased(); }
+	SetPause(bOpen);
+	bShouldPerformFullTickWhenPaused = bTestClock && bOpen; // scripted tests carry on behind the menu
+	bShowMouseCursor = bOpen;
+	if (bOpen)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+		FillPauseRows();
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+		FHeroSettings::Get().Save();
+	}
+}
+
+namespace
+{
+	/** 0 in the settings file means "the engine's choice": show what that really is. */
+	float RenderPercent(const UGameUserSettings* Video)
+	{
+		const float Set = Video->ScalabilityQuality.ResolutionQuality;
+		if (Set > 0.f) { return Set; }
+		const float Live = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetFloat();
+		return Live > 0.f ? Live : 100.f;
+	}
+}
+
+void AHeroPlayerController::FillPauseRows()
+{
+	PauseRows.Reset();
+	if (bKeyPage)
+	{
+		for (int32 i = 0; i < Bindings.Num(); ++i)
+		{
+			PauseRows.Add({ Bindings[i].Label, bAwaitKey && i == PauseRow ? FString(TEXT("Press a key")) : Bindings[i].Key.GetDisplayName(false).ToString(), false });
+		}
+		PauseRows.Add({ TEXT("Back"), FString(), false });
+		return;
+	}
+	const FHeroSettings& Settings = FHeroSettings::Get();
+	const UGameUserSettings* Video = GEngine->GetGameUserSettings();
+	static const TCHAR* Levels[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
+	static const TCHAR* Skies[] = { TEXT("Changing"), TEXT("Clear"), TEXT("Rain"), TEXT("Fog") };
+	const int32 Level = Video->GetOverallScalabilityLevel();
+	const auto OnOff = [](bool bOn) { return FString(bOn ? TEXT("Enabled") : TEXT("Disabled")); };
+	PauseRows.Add({ TEXT("Resume"), FString(), false });
+	PauseRows.Add({ TEXT("Graphics quality"), Level >= 0 && Level < 5 ? FString(Levels[Level]) : FString(TEXT("Custom")), true });
+	PauseRows.Add({ TEXT("Render resolution"), FString::Printf(TEXT("%.0f%%"), RenderPercent(Video)), true });
+	PauseRows.Add({ TEXT("Full screen"), OnOff(Video->GetFullscreenMode() != EWindowMode::Windowed), true });
+	PauseRows.Add({ TEXT("Vertical sync"), OnOff(Video->IsVSyncEnabled()), true });
+	PauseRows.Add({ TEXT("Master volume"), FString::FromInt(Settings.Master), true });
+	PauseRows.Add({ TEXT("Music volume"), FString::FromInt(Settings.Music), true });
+	PauseRows.Add({ TEXT("Effects volume"), FString::FromInt(Settings.Effects), true });
+	PauseRows.Add({ TEXT("Mouse speed"), FString::Printf(TEXT("%.1f"), Settings.Look / 10.f), true });
+	PauseRows.Add({ TEXT("Invert look"), OnOff(Settings.bInvertY), true });
+	PauseRows.Add({ TEXT("Weather"), Skies[static_cast<int32>(Settings.Weather)], true });
+	PauseRows.Add({ TEXT("Language"), HeroLocale::IsChinese() ? FString(TEXT("\u4E2D\u6587")) : FString(TEXT("English")), true });
+	PauseRows.Add({ TEXT("Key bindings"), FString(), false });
+	PauseRows.Add({ TEXT("Save and quit"), FString(), false });
+}
+
+void AHeroPlayerController::ChangePauseRow(int32 Row, int32 Step)
+{
+	if (!PauseRows.IsValidIndex(Row)) { return; }
+	PauseRow = Row;
+	ACityAtmosphere::Play(this, TEXT("UI_Pick"), FVector::ZeroVector, 0.6f);
+	if (bKeyPage)
+	{
+		if (Row == Bindings.Num()) { bKeyPage = false; PauseRow = 0; }
+		else { bAwaitKey = true; }
+		FillPauseRows();
+		return;
+	}
+	FHeroSettings& Settings = FHeroSettings::Get();
+	UGameUserSettings* Video = GEngine->GetGameUserSettings();
+	const auto Turn = [Step](int32& Value, int32 Low, int32 High) { Value = FMath::Clamp(Value + Step, Low, High); };
+	switch (Row)
+	{
+	case 0: SetPauseOpen(false); return;
+	case 1:
+	{
+		const int32 Level = Video->GetOverallScalabilityLevel();
+		const float Scale = RenderPercent(Video);
+		Video->SetOverallScalabilityLevel(FMath::Clamp((Level < 0 ? 3 : Level) + Step, 0, 3));
+		Video->SetResolutionScaleValueEx(Scale); // quality and resolution are separate choices here
+		Video->ApplyNonResolutionSettings();
+		Video->SaveSettings();
+		break;
+	}
+	case 2:
+	{
+		Video->SetResolutionScaleValueEx(FMath::Clamp(FMath::RoundToInt(RenderPercent(Video) / 10.f) + Step, 5, 10) * 10.f);
+		Video->ApplyNonResolutionSettings();
+		Video->SaveSettings();
+		break;
+	}
+	case 3:
+		Video->SetFullscreenMode(Video->GetFullscreenMode() == EWindowMode::Windowed ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+		Video->ApplyResolutionSettings(false);
+		Video->SaveSettings();
+		break;
+	case 4: Video->SetVSyncEnabled(!Video->IsVSyncEnabled()); Video->ApplyNonResolutionSettings(); Video->SaveSettings(); break;
+	case 5: Turn(Settings.Master, 0, 10); break;
+	case 6: Turn(Settings.Music, 0, 10); break;
+	case 7: Turn(Settings.Effects, 0, 10); break;
+	case 8: Turn(Settings.Look, 2, 30); break;
+	case 9: Settings.bInvertY = !Settings.bInvertY; break;
+	case 10: Settings.Weather = static_cast<EWeather>((static_cast<int32>(Settings.Weather) + Step + 4) % 4); break;
+	case 11: OnLanguage(); break;
+	case 12: bKeyPage = true; PauseRow = 0; break;
+	case 13:
+		Settings.Save();
+		SaveProgress();
+		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+		return;
+	default: break;
+	}
+	FillPauseRows();
+}
+
+bool AHeroPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	const bool bPress = Params.Event == IE_Pressed || Params.Event == IE_Repeat;
+	if (bAwaitKey)
+	{
+		// The next key pressed becomes the binding; Escape leaves things as they were.
+		if (Params.Event == IE_Pressed)
+		{
+			bAwaitKey = false;
+			if (Params.Key != EKeys::Escape && !Params.Key.IsGamepadKey()) { Rebind(PauseRow, Params.Key); }
+			FillPauseRows();
+		}
+		return true;
+	}
+	if (Params.Event == IE_Pressed && (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right || (Params.Key == EKeys::Gamepad_FaceButton_Right && bPauseOpen)))
+	{
+		if (bKeyPage) { bKeyPage = false; PauseRow = 0; FillPauseRows(); }
+		else if (bMenuOpen) { TogglePowerMenu(); }
+		else { SetPauseOpen(!bPauseOpen); }
+		return true;
+	}
+	if (Curtain >= 1.f) { return true; }
+	if (!bPauseOpen) { return Super::InputKey(Params); }
+	if (bPress)
+	{
+		const FKey& Key = Params.Key;
+		const int32 Rows = PauseRows.Num();
+		const AHeroHUD* Screen = Cast<AHeroHUD>(GetHUD());
+		if (Key == EKeys::Up || Key == EKeys::W || Key == EKeys::Gamepad_DPad_Up) { PauseRow = (PauseRow + Rows - 1) % Rows; ACityAtmosphere::Play(this, TEXT("UI_Move"), FVector::ZeroVector, 0.5f); }
+		else if (Key == EKeys::Down || Key == EKeys::S || Key == EKeys::Gamepad_DPad_Down) { PauseRow = (PauseRow + 1) % Rows; ACityAtmosphere::Play(this, TEXT("UI_Move"), FVector::ZeroVector, 0.5f); }
+		else if ((Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left) && PauseRows[PauseRow].bChange) { ChangePauseRow(PauseRow, -1); }
+		else if ((Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Right) && PauseRows[PauseRow].bChange) { ChangePauseRow(PauseRow, 1); }
+		else if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom) { ChangePauseRow(PauseRow, 1); }
+		else if (Key == EKeys::LeftMouseButton && Params.Event == IE_Pressed && Screen && Screen->PauseHover != INDEX_NONE) { ChangePauseRow(Screen->PauseHover, Screen->bPauseHoverLeft ? -1 : 1); }
+	}
+	return true;
+}
+
+void AHeroPlayerController::TickCurtain()
+{
+	if (Curtain <= 0.f) { return; }
+	const double Now = FPlatformTime::Seconds();
+	if (CurtainStart == 0.)
+	{
+		CurtainStart = CurtainFrame = Now;
+		if (bTestClock && !FParse::Param(FCommandLine::Get(), TEXT("Curtain"))) { Curtain = 0.f; }
+		else { SetIgnoreMoveInput(true); }
+		return;
+	}
+	const double Frame = Now - CurtainFrame, Age = Now - CurtainStart;
+	CurtainFrame = Now;
+	if (Curtain >= 1.f)
+	{
+		// The first seconds build shadows, reflections and textures. Lift once the frames run evenly, or after 9 s regardless.
+		SteadyFrames = Frame < 0.045 ? SteadyFrames + 1 : 0;
+		const float Wanted = FMath::Max(float(Age / 9.), FMath::Min(SteadyFrames / 25.f, float(Age / 2.5)));
+		CurtainProgress = FMath::Clamp(FMath::Max(CurtainProgress, Wanted), 0.f, 1.f);
+		if (Age < 9. && (Age < 2.5 || SteadyFrames < 25)) { return; }
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: curtain up after %.1f s"), Age);
+		CurtainProgress = 1.f;
+		ResetIgnoreMoveInput();
+	}
+	Curtain = FMath::Max(0.f, Curtain - float(FMath::Min(Frame, 0.05)) / 0.9f);
+}
+
+void AHeroPlayerController::HvWeather(int32 Sky)
+{
+	if (ACityAtmosphere* Air = ACityAtmosphere::Get(GetWorld())) { Air->Force(static_cast<EWeather>(FMath::Clamp(Sky, 0, 3))); }
+}
+
+void AHeroPlayerController::HvPause(int32 Page)
+{
+	SetPauseOpen(Page >= 0);
+	bKeyPage = Page > 0;
+	if (bPauseOpen) { FillPauseRows(); }
 }
 
 void AHeroPlayerController::SetupInputComponent()
@@ -999,9 +1273,10 @@ void AHeroPlayerController::OnLook(const FInputActionValue& Value)
 	{
 		return;
 	}
-	const FVector2D Look = Value.Get<FVector2D>();
+	const FHeroSettings& Settings = FHeroSettings::Get();
+	const FVector2D Look = Value.Get<FVector2D>() * (Settings.Look / 10.f);
 	AddYawInput(Look.X);
-	AddPitchInput(Look.Y);
+	AddPitchInput(Settings.bInvertY ? -Look.Y : Look.Y);
 }
 
 void AHeroPlayerController::OnJumpStarted()

@@ -239,6 +239,8 @@ protected:
 	/** Lean into turns, look where the camera looks, and keep running while casting. */
 	void UpdateBodyLanguage(float DeltaSeconds);
 	float LastBodyYaw = 0.f;
+	bool bFootUp[2] = { false, false };
+	bool bWasFalling = false;
 	bool bUpperShot = false;
 	/** Short slow motion when a dodge beats a telegraphed attack (spider-sense). */
 	void TryPerfectDodgeSlowMo();

@@ -83,6 +83,24 @@ public:
 	UFUNCTION(Exec)
 	void HvMission(int32 Kind);
 	void SaveProgress();
+
+	/** The pause menu: rows drawn by the HUD, worked with the mouse, the arrow keys or the pad. */
+	struct FPauseRow { FString Label, Value; bool bChange = false; };
+	/** 1 while the city is still being lit behind the title card, then down to 0. */
+	float GetCurtain() const { return Curtain; }
+	float GetCurtainProgress() const { return CurtainProgress; }
+	bool IsPauseOpen() const { return bPauseOpen; }
+	bool IsKeyPage() const { return bKeyPage; }
+	const TArray<FPauseRow>& GetPauseRows() const { return PauseRows; }
+	int32 PauseRow = 0;
+	/** The key bound to one of the four power slots, for the HUD. */
+	FString SlotKey(int32 Slot) const;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	/** Debug: weather 1 clear, 2 rain, 3 fog; and the pause menu, optionally on its key page. */
+	UFUNCTION(Exec)
+	void HvWeather(int32 Sky);
+	UFUNCTION(Exec)
+	void HvPause(int32 Page);
 	int32 GetSuit() const { return SuitIndex; }
 	void ChooseSuit(int32 Index);
 	/** Next suit (B). */
@@ -214,6 +232,19 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> SuitAction;
 	void OnSuit() { ChooseSuit(-1); }
 	int32 SuitIndex = 0;
+	struct FBinding { const TCHAR* Label; const TCHAR* Id; TWeakObjectPtr<UInputAction> Action; FKey Key; };
+	TArray<FBinding> Bindings;
+	TArray<FPauseRow> PauseRows;
+	float Curtain = 1.f, CurtainProgress = 0.f;
+	double CurtainStart = 0., CurtainFrame = 0.;
+	int32 SteadyFrames = 0;
+	void TickCurtain();
+	bool bPauseOpen = false, bKeyPage = false, bAwaitKey = false;
+	void SetPauseOpen(bool bOpen);
+	void FillPauseRows();
+	void ChangePauseRow(int32 Row, int32 Step);
+	void LoadBindings();
+	void Rebind(int32 Index, const FKey& Key);
 	UPROPERTY() TObjectPtr<class UHeroSave> Save;
 	void LoadProgress();
 	void AddXP(int32 Amount);
