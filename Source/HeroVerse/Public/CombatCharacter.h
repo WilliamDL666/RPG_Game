@@ -48,6 +48,9 @@ class HEROVERSE_API ACombatCharacter : public ACharacter
 
 public:
 	ACombatCharacter();
+	/** Hides the body while the camera is inside it. */
+	void SetInLens(bool bInside);
+	bool bInLens = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	float MaxHealth = 100.f;

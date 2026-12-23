@@ -158,8 +158,35 @@ void AHero_Prime::HandleDescend(bool bPressed)
 void AHero_Prime::HandleJumpPressed()
 {
 	if (bInFlight) { bRise=true; }
-	else { Super::HandleJumpPressed(); }
+	else
+	{
+		const bool bAir=GetCharacterMovement()->IsFalling();
+		const bool bLine=IsBusyMoving();
+		Super::HandleJumpPressed();
+		// The second jump turns over: forwards on the move, backwards from a standstill.
+		if (bAir && !bLine && CanJump()) { AirFlip(GetVelocity().SizeSquared2D()<62500.f); }
+	}
 }
+void AHero_Prime::Landed(const FHitResult& Hit)
+{
+	const float Fall=-GetVelocity().Z, Run=GetVelocity().Size2D();
+	const float Now=GetWorld()->GetTimeSeconds();
+	Super::Landed(Hit);
+	if (Now<FlipUntil) { ResumeLocomotion(); FlipUntil=-1.f; }
+	if (Fall<850.f || IsDead() || IsStunned() || bInFlight || (ActiveStrike!=INDEX_NONE && Fall<1500.f)) { return; }
+	CancelStrike();
+	if (Run>280.f && RollAnim) { PlayOneShot(RollAnim,1.55f,false,10.f/60.f,45.f/60.f); }
+	else if (HeroLandingAnim)
+	{
+		// One knee, one fist, and the street knows about it.
+		PlayOneShot(HeroLandingAnim,.62f,false,47.f/60.f,63.f/60.f);
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+	AddCameraShake(FMath::Min(14.f,Fall*.006f));
+	APowerEffect::Play(EPowerEffect::Quake,this,GetActorLocation()-FVector(0,0,88),.9f,nullptr,FVector::ZeroVector,FMath::Clamp(Fall*.00035f,.35f,.9f));
+	AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,86),FMath::Clamp(Fall*.2f,200.f,460.f),HeroColor,.4f);
+}
+
 void AHero_Prime::HandleJumpReleased() { bRise=false; Super::HandleJumpReleased(); }
 void AHero_Prime::HandleAbilityPressed() { if (!bInFlight) { Super::HandleAbilityPressed(); } }
 void AHero_Prime::HandleZip() { if (!bInFlight) { Super::HandleZip(); } }
@@ -283,7 +310,11 @@ void AHero_Prime::ShowCast(int32 Slot)
 		GetMesh()->PlayAnimation(Casts[Slot],false);
 		GetMesh()->SetPlayRate(1.f);
 	}
-	else if (Slot!=FreeFlight) { PlayOneShot(Casts[Slot],1.f); }
+	else if (CastCuts.IsValidIndex(Slot) && CastCuts[Slot].Z>0.f)
+	{
+		PlayOneShot(Casts[Slot],CastCuts[Slot].Z,Slot==LightningChain,CastCuts[Slot].X/60.f,CastCuts[Slot].Y/60.f);
+	}
+	else if (Slot!=FreeFlight) { PlayOneShot(Casts[Slot],1.f,true); }
 	if (Slot!=GravityWell && !(Slot==Telekinesis && HoldTime<=0.f)) { AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Cast,.79f+.052f*(Slot>GravityWell ? Slot-9 : Slot)); }
 	// Weight: every cast kicks the camera in and flares at the casting hand; the big ones also shake the ground.
 	const bool bBig = Slot==Shockwave || Slot==TimeStop || Slot==GravityWell || Slot==WebBurst || Slot==TitanForm || Slot==MechArmor

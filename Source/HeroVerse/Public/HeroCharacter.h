@@ -228,7 +228,18 @@ protected:
 	/** Nearest living enemy within Range in front of the camera (cone given by MinDot), or null. */
 	ACombatCharacter* FindTargetInFront(float Range, float MinDot = 0.5f) const;
 	/** Plays an animation once over the anim blueprint, then hands back. */
-	void PlayOneShot(UAnimSequence* Anim, float Rate = 1.f);
+	/** bUpper: the arms do the work, so the legs may keep running underneath. */
+	void PlayOneShot(UAnimSequence* Anim, float Rate = 1.f, bool bUpper = false, float From = 0.f, float To = 0.f);
+	/** A somersault, for the second jump and for letting go of a line. No-op for bodies without the clips. */
+	void AirFlip(bool bBack);
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> FlipAnims; // forward, backward
+	UPROPERTY() TObjectPtr<UAnimSequence> HeroLandingAnim;
+	UPROPERTY() TObjectPtr<UAnimSequence> RollAnim;
+	float FlipUntil = -1.f;
+	/** Lean into turns, look where the camera looks, and keep running while casting. */
+	void UpdateBodyLanguage(float DeltaSeconds);
+	float LastBodyYaw = 0.f;
+	bool bUpperShot = false;
 	/** Short slow motion when a dodge beats a telegraphed attack (spider-sense). */
 	void TryPerfectDodgeSlowMo();
 	bool IsBusyMoving() const;

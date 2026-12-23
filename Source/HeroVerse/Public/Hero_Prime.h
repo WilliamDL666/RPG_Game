@@ -34,6 +34,7 @@ public:
 	virtual void HandleAttack() override;
 	virtual void HandleMove(const FVector2D& Input) override;
 	virtual void HandleJumpPressed() override;
+	virtual void Landed(const FHitResult& Hit) override;
 	virtual void HandleJumpReleased() override;
 	virtual void HandleDescend(bool bPressed) override;
 	virtual void HandleAbilityPressed() override;
@@ -115,6 +116,8 @@ private:
 	bool bLaunchConnected=false;
 	bool bSwung=false;
 	bool bAirStrikeUsed=false;
+	/** Which stretch of a borrowed clip a cast uses: first frame, last frame (at 60 per second), speed. */
+	TArray<FVector3f> CastCuts;
 	FVector StrikeDir=FVector::ForwardVector;
 
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Casts;

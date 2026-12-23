@@ -709,6 +709,15 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 	}
 
 	TickMech(DeltaTime);
+	// Anyone standing in the lens is left out of the picture.
+	if (PlayerCameraManager)
+	{
+		const FVector Eye = PlayerCameraManager->GetCameraLocation();
+		for (TActorIterator<ACombatCharacter> It(GetWorld()); It; ++It)
+		{
+			if (*It != GetPawn()) { It->SetInLens(FVector::DistSquared2D(Eye, It->GetActorLocation()) < FMath::Square(95.f * It->GetActorScale3D().X) && FMath::Abs(Eye.Z - It->GetActorLocation().Z) < 130.f * It->GetActorScale3D().X); }
+		}
+	}
 	TestTime += DeltaTime;
 	RunDebugScript();
 	if (PendingForm != INDEX_NONE && Now>=TransferAt)

@@ -404,6 +404,7 @@ void AHero_Swinger::StopSwing(bool bBoost)
 	{
 		const FVector Boost = Move->Velocity.GetSafeNormal2D() * ReleaseForwardBoost + FVector(0.f, 0.f, ReleaseUpBoost);
 		LaunchCharacter(Boost, false, false);
+		if (Move->Velocity.Z > 150.f) { AirFlip(false); }
 	}
 }
 

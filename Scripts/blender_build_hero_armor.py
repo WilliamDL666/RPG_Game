@@ -135,8 +135,8 @@ def region_rules():
 
     # One shell over the whole head (covering the painted face), a wide visor at eye level on top of it, and a
     # silver faceplate below the visor.
-    if STYLE != "Paragon":  # the painted blue suit would clash: cover it with a dark undersuit
-        rules.append(dict(name="Under", material=catalog.SLOT["under"], offset=0.12, thickness=0.2, test=lambda c, n, f: "head" not in f, gap=None))
+    if True:
+        rules.append(dict(name="Under", material=catalog.SLOT["under"], offset=0.12, thickness=0.2, test=lambda c, n, f: "head" not in f and "neck" not in f, gap=None))
     is_visor = lambda c, n, f: "head" in f and catalog.visor(STYLE, face_z(c), c, n)
     add("Helmet", "Armor_Black", 1.2, 0.9, lambda c, n, f: "head" in f or ("neck" in f and c.z > P["head"].z - 3))
     add("Visor", "Glow_Cyan", 2.2, 0.5, is_visor)
@@ -254,7 +254,8 @@ base.free()
 FINE = ("Visor", "Emblem", "Jaw", "Crest", "WristLight", "ShinLight", "Eye", "Core")
 
 parts = []
-for rule in (apex_rules() if STYLE == "apex" else region_rules()):
+# The suits take only the undersuit from here; their plates are drawn in suit_forge.py.
+for rule in (apex_rules() if STYLE == "apex" else [r for r in region_rules() if r["name"] == "Under"]):
     bm = bmesh.new()
     bm.from_mesh(base_mesh)
     layer = bm.faces.layers.int["fam"]
@@ -483,6 +484,8 @@ class Kit:
 
 kit = Kit()
 if SUIT:
+    import suit_forge
+    suit_forge.forge(kit, STYLE, surface, P, world, body, materials, catalog.SLOT)
     catalog.build_parts(STYLE, kit, P)
 
 # ---------------------------------------------------------------- Join, bind, export
@@ -502,6 +505,30 @@ if ratio < 1.0:
     dec.ratio = ratio
     bpy.context.view_layer.objects.active = armor
     bpy.ops.object.modifier_apply(modifier=dec.name)
+def box_uv(ob, whole):
+    """UVs for the paint's panel detail: a flat projection along the axis a plate faces most, 32 cm to the tile."""
+    m = ob.matrix_world
+    turn = m.to_3x3()
+    co = [m @ v.co for v in ob.data.vertices]
+    layer = ob.data.uv_layers.get("UVMap") or ob.data.uv_layers.new(name="UVMap")
+    facing = Vector((0, 0, 0))
+    for poly in ob.data.polygons:
+        n = turn @ poly.normal
+        facing += Vector((abs(n.x), abs(n.y), abs(n.z))) * poly.area
+    for poly in ob.data.polygons:
+        n = facing if whole else Vector([abs(c) for c in turn @ poly.normal])
+        axis = max(range(3), key=lambda k: n[k])
+        for li in poly.loop_indices:
+            c = co[ob.data.loops[li].vertex_index]
+            layer.data[li].uv = ((c.x, c.y, c.z)[(axis + 1) % 3 if axis != 1 else 0] / 32, (c.z if axis != 2 else c.x) / 32)
+
+
+if SUIT:
+    for ob in kit.objects:
+        box_uv(ob, True)
+    while armor.data.uv_layers:
+        armor.data.uv_layers.remove(armor.data.uv_layers[0])
+    box_uv(armor, False)
 if kit.objects:
     # The hardware joins after the thinning, so its edges stay crisp.
     bpy.ops.object.select_all(action="DESELECT")
@@ -542,7 +569,7 @@ scene.cycles.use_denoising = True
 scene.render.resolution_x, scene.render.resolution_y = 640, 900
 w = bpy.data.worlds.new("W")
 w.use_nodes = True
-w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.06, 0.08, 1)
+w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.32, 0.36, 0.42, 1)
 scene.world = w
 cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
 scene.collection.objects.link(cam)

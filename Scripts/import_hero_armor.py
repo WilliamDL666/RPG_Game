@@ -42,7 +42,7 @@ def material(folder, name, slot, look):
         mel.set_material_instance_parent(mi, unreal.load_asset("/Game/HeroVerse/Materials/M_Glow"))
         mel.set_material_instance_scalar_parameter_value(mi, "Intensity", look[1])
     else:
-        mel.set_material_instance_parent(mi, unreal.load_asset("/Game/HeroVerse/Materials/M_Solid"))
+        mel.set_material_instance_parent(mi, unreal.load_asset("/Game/HeroVerse/Materials/" + ("M_SuitPaint" if slot.startswith("Suit_") else "M_Solid")))
         mel.set_material_instance_scalar_parameter_value(mi, "Metallic", look[1])
         mel.set_material_instance_scalar_parameter_value(mi, "Roughness", look[2])
     c = look[0]

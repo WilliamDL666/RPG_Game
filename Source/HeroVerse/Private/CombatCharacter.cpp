@@ -3,12 +3,14 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "FluidMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
 #include "TimerManager.h"
 #include "TimeStop.h"
 
 ACombatCharacter::ACombatCharacter()
+	: Super(FObjectInitializer::Get().SetDefaultSubobjectClass<UFluidMesh>(ACharacter::MeshComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 }
@@ -95,4 +97,12 @@ void ACombatCharacter::ApplyHitStop(float Seconds, ACombatCharacter* Other)
 			Pawn->CustomTimeDilation=Stop ? Stop->GetBaseDilation(Pawn.Get()) : 1.f;
 		},Seconds,false);
 	}
+}
+
+void ACombatCharacter::SetInLens(bool bInside)
+{
+	if (bInside == bInLens) { return; }
+	bInLens = bInside;
+	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+	for (UPrimitiveComponent* Part : Parts) { Part->SetOwnerNoSee(false); Part->SetRenderInMainPass(!bInside); }
 }

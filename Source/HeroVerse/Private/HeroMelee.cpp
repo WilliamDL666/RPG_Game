@@ -11,7 +11,7 @@
 
 namespace PrimeMelee
 {
-	enum EMove : int32 { Jab, Cross, Body, Round, Finish, Rising, Aerial, Count };
+	enum EMove : int32 { Jab, Cross, Body, Round, Spin, Wheel, Finish, Rising, Aerial, Stomp, Count };
 	struct FMove
 	{
 		const TCHAR* Clip;
@@ -25,10 +25,13 @@ namespace PrimeMelee
 		{TEXT("Volume1_jab_L"),TEXT("hand_l"),  8,20,32,1.51f,  9,330,163,  82,  0,.043f},
 		{TEXT("Volume1_jab_cross"),TEXT("hand_r"),17,29,42,1.42f,11,345,191, 125,  0,.051f},
 		{TEXT("attacks_punch3"),TEXT("hand_l"), 1,14,27,1.47f, 12,345,184, 140,  0,.057f},
-		{TEXT("attacks_kick1"),TEXT("foot_l"), 26,44,55,1.52f, 14,401,211, 196, 70,.063f},
-		{TEXT("attacks_Jump_kick01"),TEXT("foot_r"), 4,21,44,1.49f,28,465,197,1250,495,.107f},
+		{TEXT("attacks_kick5"),TEXT("foot_r"),  3,17,29,1.34f, 14,401,211, 150, 60,.063f},   // high roundhouse
+		{TEXT("attacks_kick4"),TEXT("foot_l"),  9,27,42,1.55f, 15,420,205, 170, 90,.060f},   // leaping spin kick
+		{TEXT("attacks_kick2"),TEXT("foot_l"), 15,44,58,1.95f, 17,420,205, 190,120,.068f},   // over the hands
+		{TEXT("attacks_Jump_kick02"),TEXT("foot_l"), 5,27,45,1.38f,30,480,205,1300,480,.110f}, // flying double kick
 		{TEXT("attacks_Jump_UpperCut01"),TEXT("hand_r"), 0,10,38,1.14f,21,502,176,214,705,.084f},
-		{TEXT("Volume1_MT_airspinkick"),TEXT("foot_r"),36,57,82,1.69f,27,405,198,1190,365,.095f}
+		{TEXT("Volume1_MT_airspinkick"),TEXT("foot_r"),36,57,82,1.69f,27,405,198,1190,365,.095f},
+		{TEXT("Inplace_Jump_atk1"),TEXT("foot_l"),20,34,46,1.30f,30,420,205,420,-1300,.100f}   // axe kick straight down
 	};
 	static_assert(UE_ARRAY_COUNT(Moves)==Count);
 }
@@ -80,13 +83,15 @@ void AHero_Prime::StartStrike(int32 Move)
 	bLaunchConnected=false;
 	bSwung=false;
 	StrikeFrame=M.Start;
-	if(Move==Aerial) { bAirStrikeUsed=true; }
+	if(Move>=Aerial) { bAirStrikeUsed=true; }
+	// The leap in the clip is only a pose: hang in the air for the kick, then drop with the axe kick.
+	if(Move==Stomp) { LaunchCharacter(FVector(0,0,-260),false,true); }
 	StrikeDir=GetCameraForward(true);
 	StrikeFocus.Reset();
 	for(auto* Enemy:HeroCombat::FindEnemies(this,GetActorLocation(),M.Lunge,StrikeDir,.28f))
 	{
 		const FVector Delta=Enemy->GetActorLocation()-GetActorLocation();
-		if(FMath::Abs(Delta.Z)>(Move==Aerial?265:158)) {continue;}
+		if(FMath::Abs(Delta.Z)>(Move>=Aerial?265:158)) {continue;}
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(StrikeApproach),false,this);
 		Q.AddIgnoredActor(Enemy);
 		if(GetWorld()->LineTraceTestByChannel(GetActorLocation(),Enemy->GetActorLocation(),ECC_Visibility,Q)) {continue;}
@@ -119,7 +124,7 @@ void AHero_Prime::CancelStrike(bool bBreakChain)
 void AHero_Prime::AdvanceStrike(float DeltaSeconds)
 {
 	using namespace PrimeMelee;
-	if(ActiveStrike!=Aerial && GetCharacterMovement()->IsMovingOnGround()) {bAirStrikeUsed=false;}
+	if(ActiveStrike<Aerial && GetCharacterMovement()->IsMovingOnGround()) {bAirStrikeUsed=false;}
 	if(ZoomPulse>0.f)
 	{
 		ZoomPulse=FMath::Max(0.f,ZoomPulse-DeltaSeconds*5.6f);
@@ -180,6 +185,12 @@ void AHero_Prime::AdvanceStrike(float DeltaSeconds)
 	}
 	if(StrikeFrame<M.End) {return;}
 	const int32 Completed=ActiveStrike;
+	if(Completed==Aerial && QueuedUntil>=GetWorld()->GetTimeSeconds() && GetCharacterMovement()->IsFalling())
+	{
+		CancelStrike(false);
+		StartStrike(Stomp);
+		return;
+	}
 	const bool bFollow=QueuedUntil>=GetWorld()->GetTimeSeconds() && Completed<Finish;
 	CancelStrike(false);
 	if(bFollow) { StartStrike(Completed+1); }
@@ -191,7 +202,7 @@ void AHero_Prime::ConnectStrike()
 	const auto& M=Moves[ActiveStrike];
 	const FVector From=GetActorLocation();
 	const bool bHeavy=ActiveStrike>=Finish;
-	const float Height=ActiveStrike==Aerial ? 157.f:148.f;
+	const float Height=ActiveStrike>=Aerial ? 157.f:148.f;
 	const FVector Pivot=From+StrikeDir*M.Reach*.72;
 	int32 Contacts=0;
 	for(auto* Enemy:HeroCombat::FindEnemies(this,From,M.Reach+Height,StrikeDir,ActiveStrike>=Round?.41f:.71f))
@@ -209,18 +220,19 @@ void AHero_Prime::ConnectStrike()
 		Hit.Knockback=D*M.Push+FVector::UpVector*M.Lift;
 		const float Applied=Enemy->ReceiveHit(Hit,this);
 		if(Applied<=0) { continue; }
-		const float Z=ActiveStrike==Aerial ? FMath::Clamp(float(From.Z+46.f-Center.Z),-67.f,46.f) : (ActiveStrike==Body?4.f:39.f);
+		const float Z=ActiveStrike>=Aerial ? FMath::Clamp(float(From.Z+46.f-Center.Z),-67.f,46.f) : (ActiveStrike==Body?4.f:39.f);
 		const FVector At=Center-D*Enemy->GetCapsuleComponent()->GetScaledCapsuleRadius()+FVector(0,0,Z);
 		const FVector Line=(D+FVector::UpVector*(ActiveStrike==Rising?1.75:.18)).GetSafeNormal();
 		APowerEffect::Play(EPowerEffect::Strike,this,At,bHeavy?.45f:.29f,nullptr,Line,bHeavy?1.46f:.83f);
 		// Contact: sparks thrown off along the blow, a tight flash ring, and a kick of the camera. Heavies blow up.
-		AHeroFX::Sparks(GetWorld(),At,ESpark::Burst,bHeavy?1.7f:1.05f,D+FVector::UpVector*.35f);
+		AHeroFX::Sparks(GetWorld(),At,ESpark::Burst,bHeavy?.95f:.42f,D+FVector::UpVector*.35f);
 		AHeroFX::SpawnShockwave(GetWorld(),At,bHeavy?170.f:95.f,FLinearColor(.35f,.85f,1.f),bHeavy?.22f:.14f);
 		if(bHeavy) { AHeroFX::Pattern(GetWorld(),At,105.f,FLinearColor(.45f,.85f,1.f),.24f,EPowerShape::Flare,D); }
 		AddCameraShake(bHeavy?9.f:3.5f);
 		if(ActiveStrike==Rising) {bLaunchConnected=true;}
 		if(!Contacts++)
 		{
+			if(ActiveStrike==Stomp) { APowerEffect::Play(EPowerEffect::Quake,this,Center-FVector(0,0,85),.8f,nullptr,FVector::ZeroVector,.5f); }
 			AHeroFX::Sound(GetWorld(),At,bHeavy?EHeroCue::Breaker:EHeroCue::Strike,1.04f-ActiveStrike*.033f);
 			ZoomPulse=1.f;
 			ZoomPeak=bHeavy?4.f:1.45f;

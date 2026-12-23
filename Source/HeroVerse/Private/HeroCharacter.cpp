@@ -16,6 +16,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "FluidMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -190,6 +191,7 @@ void AHeroCharacter::BeginPlay()
 
 	Energy = bRageResource ? 0.f : MaxEnergy;
 	BaseSocketOffset = CameraBoom->SocketOffset;
+	if (UFluidMesh* Body = Cast<UFluidMesh>(GetMesh()); Body && Body->AnimClass) { Body->GiveLegs(); }
 	MeshBaseLocation = GetMesh()->GetRelativeLocation();
 	MeshBaseRotation = GetMesh()->GetRelativeRotation();
 	BaseFieldOfView = FollowCamera->FieldOfView;
@@ -271,6 +273,8 @@ void AHeroCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
+	UpdateBodyLanguage(DeltaSeconds);
+
 	// Camera shake: jitter the boom's socket and let it settle.
 	if (ShakeAmount > 0.05f)
 	{
@@ -282,6 +286,28 @@ void AHeroCharacter::Tick(float DeltaSeconds)
 		ShakeAmount = 0.f;
 		CameraBoom->SocketOffset = BaseSocketOffset;
 	}
+}
+
+void AHeroCharacter::UpdateBodyLanguage(float DeltaSeconds)
+{
+	UFluidMesh* Body = Cast<UFluidMesh>(GetMesh());
+	if (!Body || DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+	const float Yaw = GetActorRotation().Yaw;
+	const float TurnRate = FMath::FindDeltaAngleDegrees(LastBodyYaw, Yaw) / DeltaSeconds;
+	LastBodyYaw = Yaw;
+	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
+	const float Speed = GetVelocity().Size2D();
+	const float Pace = FMath::Clamp(Speed / 900.f, 0.f, 1.2f);
+	Body->WantLegs = bUpperShot && bGround && Speed > 120.f && GetWorldTimerManager().IsTimerActive(OneShotTimer) ? 1.f : 0.f;
+	Body->WantLean = bGround ? FVector2D(FMath::Clamp(TurnRate * 0.075f * Pace, -20.f, 20.f), Pace * 7.f) : FVector2D::ZeroVector;
+
+	// Eyes on the crosshair, unless it is behind the back.
+	const FRotator Gaze = (GetControlRotation() - GetActorRotation()).GetNormalized();
+	Body->WantLook = FMath::Abs(Gaze.Yaw) < 115.f
+		? FVector2D(FMath::Clamp(Gaze.Yaw, -65.f, 65.f), FMath::Clamp(Gaze.Pitch, -30.f, 35.f)) : FVector2D::ZeroVector;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +455,7 @@ float AHeroCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 		AddCameraShake(5.f + Dealt * 0.4f);
 		if (!IsDead() && !IsBusyMoving() && Hit.StunTime > 0.15f)
 		{
-			PlayOneShot(Dealt >= 15.f ? HeavyHitReactAnim.Get() : HitReactAnim.Get(), 1.5f);
+			PlayOneShot(Dealt >= 15.f ? HeavyHitReactAnim.Get() : HitReactAnim.Get(), 1.5f, true);
 		}
 	}
 	if (Dealt > 0.f && bRageResource)
@@ -457,14 +483,18 @@ void AHeroCharacter::OnDied(AActor* Killer)
 	}
 }
 
-void AHeroCharacter::PlayOneShot(UAnimSequence* Anim, float Rate)
+void AHeroCharacter::PlayOneShot(UAnimSequence* Anim, float Rate, bool bUpper, float From, float To)
 {
 	if (!Anim)
 	{
 		return;
 	}
+	bUpperShot = bUpper;
 	GetMesh()->PlayAnimation(Anim, false);
 	GetMesh()->SetPlayRate(Rate);
+	if (From > 0.f) { GetMesh()->SetPosition(From, false); }
+	// Clips end in a long neutral tail: leave before it, the blend covers the rest.
+	const float Length = To > From ? To - From : Anim->GetPlayLength() * 0.75f;
 	TWeakObjectPtr<AHeroCharacter> Self(this);
 	GetWorldTimerManager().SetTimer(OneShotTimer, [Self]()
 	{
@@ -472,7 +502,17 @@ void AHeroCharacter::PlayOneShot(UAnimSequence* Anim, float Rate)
 		if (!Self.IsValid()) { return; }
 		if (Self->CurrentOverrideAnim) { Self->PlayPose(Self->CurrentOverrideAnim,true); }
 		else { Self->GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint); }
-	}, FMath::Max(0.15f, Anim->GetPlayLength() / Rate * 0.75f), false);
+	}, FMath::Max(0.15f, Length / Rate), false);
+}
+
+void AHeroCharacter::AirFlip(bool bBack)
+{
+	if (FlipAnims.Num() < 2 || IsBusyMoving())
+	{
+		return;
+	}
+	PlayOneShot(FlipAnims[bBack ? 1 : 0], 1.25f, false, 18.f / 60.f, 50.f / 60.f);
+	FlipUntil = GetWorld()->GetTimeSeconds() + 0.45f;
 }
 
 

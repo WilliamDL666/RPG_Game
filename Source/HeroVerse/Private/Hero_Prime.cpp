@@ -5,6 +5,8 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
+#include "FluidMesh.h"
+#include "HeroCombat.h"
 #include "HeroFX.h"
 #include "PowerEffect.h"
 #include "HeroPlayerController.h"
@@ -87,6 +89,26 @@ AHero_Prime::AHero_Prime()
 		const FString Path = FString::Printf(TEXT("/Game/Characters/Vanguard/Cast_%s"),Key);
 		ConstructorHelpers::FObjectFinder<UAnimSequence> Motion(*Path);
 		Casts.Add(Motion.Object);
+	}
+	// The five newer powers have their own moves, cut out of longer martial arts clips.
+	JumpMaxCount = 2;
+	CastCuts.Init(FVector3f::ZeroVector, PowerCount);
+	const auto Own = [this](int32 Slot, const TCHAR* Clip, float From, float To, float Speed)
+	{
+		if (UAnimSequence* Anim = HeroCombat::FindMartialAnim(Clip)) { Casts[Slot] = Anim; CastCuts[Slot] = FVector3f(From, To, Speed); }
+	};
+	Own(LightningChain, TEXT("attacks_punch_chargestyle"), 66.f, 112.f, 1.35f); // both fists thrown forward from a deep stance
+	Own(MeteorFall, TEXT("attacks_Jump_UpperCut01"), 2.f, 46.f, 0.95f);         // a fist to the sky
+	Own(BladeOrbit, TEXT("attacks_combo1"), 10.f, 56.f, 1.25f);                 // a leaping turn
+	Own(FrostNova, TEXT("Inplace_Jump3"), 36.f, 63.f, 0.75f);                   // drops to one knee, fist to the ground
+	FlipAnims = { HeroCombat::FindMartialAnim(TEXT("Inplace_Jump4")), HeroCombat::FindMartialAnim(TEXT("Inplace_Jump5")) };
+	HeroLandingAnim = HeroCombat::FindMartialAnim(TEXT("Inplace_Jump3"));
+	RollAnim = HeroCombat::FindMartialAnim(TEXT("down_roll_front_rise"));
+	if (UFluidMesh* Body = Cast<UFluidMesh>(GetMesh())) 
+	{
+		Body->bPinHips = true;
+		for (UAnimSequence* Flip : FlipAnims) { if (Flip) { Body->HipRise.Add(Flip, 0.12f); } }
+		if (const UAnimSequence* Axe = HeroCombat::FindMartialAnim(TEXT("Inplace_Jump_atk1"))) { Body->HipRise.Add(Axe, 0.3f); }
 	}
 	SetUIArt(TEXT("Paragon"), { TEXT("WebPull"), TEXT("WebDash"), TEXT("WebBind"), TEXT("WebBurst"),
 		TEXT("TimeStop"), TEXT("TitanForm"), TEXT("MechArmor"), TEXT("ShieldThrow"), TEXT("Shockwave"), TEXT("Blink"), TEXT("Repulsor"),
