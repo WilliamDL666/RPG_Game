@@ -106,6 +106,9 @@ public:
 	void HvTp(float X, float Y, float Z, float Yaw = 0.f, float Pitch = -10.f);
 	UFUNCTION(Exec)
 	void HvLang() { OnLanguage(); }
+	/** Debug: jump to an hour of the day (0-24); a negative value presses the N key. */
+	UFUNCTION(Exec)
+	void HvTime(float Hour);
 	UFUNCTION(Exec)
 	void HvView() { OnViewToggle(); }
 	/** Debug: turn the camera by this many degrees. */
@@ -142,6 +145,7 @@ private:
 	void OnDescendCompleted();
 	void OnRevert() { RevertForm(); }
 	void OnLanguage();
+	void OnTimeSkip();
 	void OnViewToggle();
 	void OnMenu() { TogglePowerMenu(); }
 	void OnAttack();
@@ -191,6 +195,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> RevertAction;
 	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
 	UPROPERTY() TObjectPtr<UInputAction> LanguageAction;
+	UPROPERTY() TObjectPtr<UInputAction> TimeAction;
 	UPROPERTY() TObjectPtr<UInputAction> ViewAction;
 	UPROPERTY() TArray<TObjectPtr<UInputAction>> HeroAbilityActions;
 	UPROPERTY() TObjectPtr<UInputAction> AttackAction;

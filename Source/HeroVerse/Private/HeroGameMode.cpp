@@ -21,6 +21,7 @@
 #include "HeroHUD.h"
 #include "HeroPlayerController.h"
 #include "SkyTraffic.h"
+#include "CityClock.h"
 
 AHeroGameMode::AHeroGameMode()
 {
@@ -36,6 +37,10 @@ void AHeroGameMode::StartPlay()
 	if (!TActorIterator<ASkyTraffic>(GetWorld()))
 	{
 		GetWorld()->SpawnActor<ASkyTraffic>();
+	}
+	if (!TActorIterator<ACityClock>(GetWorld()))
+	{
+		GetWorld()->SpawnActor<ACityClock>();
 	}
 	Super::StartPlay();
 

@@ -283,6 +283,18 @@ void AHero_Prime::ShowCast(int32 Slot)
 	}
 	else if (Slot!=FreeFlight) { PlayOneShot(Casts[Slot],1.f); }
 	if (Slot!=GravityWell && !(Slot==Telekinesis && HoldTime<=0.f)) { AHeroFX::Sound(GetWorld(),GetActorLocation(),EHeroCue::Cast,.79f+.052f*Slot); }
+	// Weight: every cast kicks the camera in and flares at the casting hand; the big ones also shake the ground.
+	const bool bBig = Slot==Shockwave || Slot==TimeStop || Slot==GravityWell || Slot==WebBurst || Slot==TitanForm || Slot==MechArmor;
+	ZoomPulse = 1.f;
+	ZoomPeak = bBig ? 9.f : 4.5f;
+	AddCameraShake(bBig ? 6.f : 2.5f);
+	const FLinearColor Tone = Slot<=WebBurst ? FLinearColor(.8f,.92f,1.f) : Slot==GravityWell || Slot==Telekinesis ? FLinearColor(.62f,.36f,1.f)
+		: Slot==TimeStop ? FLinearColor(1.f,.74f,.26f) : FLinearColor(.25f,.85f,1.f);
+	AHeroFX::Pattern(GetWorld(),GetMesh()->GetSocketLocation(TEXT("hand_r")),bBig?70.f:42.f,Tone,.26f,EPowerShape::Flare);
+	if (bBig && GetCharacterMovement()->IsMovingOnGround())
+	{
+		AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,88),260.f,Tone,.42f);
+	}
 	if (Slot==Repulsor || Slot==EnergyDisc)
 	{
 		APowerEffect::Play(EPowerEffect::Charge,this,GetActorLocation(),.246f,nullptr,FVector::ZeroVector,Slot==Repulsor?1.f:-1.f);

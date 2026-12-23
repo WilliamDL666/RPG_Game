@@ -448,6 +448,11 @@ void AHeroHUD::DrawWaypoint(const AHeroPlayerController* PC, const AHeroCharacte
 		P = FVector2D(RefW * 0.5f, RefHeight * 0.5f) + Dir * T;
 	}
 
+	// Keep clear of the panels along the top: slide down to just below whichever one it would cover.
+	if (FMath::Abs(P.X - RefW * 0.5f) < 240.f) { P.Y = FMath::Max(P.Y, 150.f); }
+	else if (P.X < 580.f) { P.Y = FMath::Max(P.Y, 165.f); }
+	else if (P.X > RefW - 320.f) { P.Y = FMath::Max(P.Y, 335.f); }
+
 	if (UTexture2D* Marker = Skin(TEXT("Waypoint")))
 	{
 		SpriteAt(Marker, P.X, P.Y, 48.f, 48.f);
@@ -555,7 +560,7 @@ void AHeroHUD::DrawAbilityBar(const AHeroCharacter* Hero)
 	const float HintAlpha = FMath::Clamp((22.f - GetWorld()->GetTimeSeconds()) / 4.f, 0.f, 1.f);
 	if (HintAlpha > 0.f)
 	{
-		Text(TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   CTRL Dodge   X Dive   MMB Web zip"),
+		Text(TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   N Time of day   CTRL Dodge   X Dive   MMB Web zip"),
 			CX, RefHeight - 24.f, 13.f, WithAlpha(Dim, 0.85f * HintAlpha), true);
 	}
 }

@@ -57,6 +57,9 @@ ACivilianCharacter::ACivilianCharacter()
 void ACivilianCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// Bystanders never push the camera into the hero.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	Rng.Initialize(GetUniqueID());
 
 	const float Scale = Rng.FRandRange(0.92f, 1.06f);

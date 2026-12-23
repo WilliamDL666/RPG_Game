@@ -87,8 +87,8 @@ namespace
 		{ TEXT("FORM"), TEXT("形态") },
 
 		// --- HUD ---
-		{ TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   CTRL Dodge   X Dive   MMB Web zip"),
-			TEXT("左键 攻击   右键 移动能力   Q/E/R/T 能力   TAB 选择能力   V 变回   C 视角   L 语言   CTRL 闪避   X 俯冲   中键 蛛丝飞荡") },
+		{ TEXT("LMB Attack   RMB Move power   Q/E/R/T Powers   TAB Choose powers   V Change back   C View   L Language   N Time of day   CTRL Dodge   X Dive   MMB Web zip"),
+			TEXT("左键 攻击   右键 移动能力   Q/E/R/T 能力   TAB 选择能力   V 变回   C 视角   L 语言   N 时段   CTRL 闪避   X 俯冲   中键 蛛丝飞荡") },
 		{ TEXT("Climb or fly to the tallest tower's roof"), TEXT("爬上或飞上最高那栋楼的楼顶") },
 		{ TEXT("Use 6 different powers"), TEXT("使用 6 种不同的能力") },
 		{ TEXT("TAB to choose"), TEXT("按 TAB 选择") },
@@ -97,7 +97,7 @@ namespace
 		{ TEXT("Reach the Summit"), TEXT("登上顶峰") },
 		{ TEXT("Master Your Powers"), TEXT("掌握你的能力") },
 		{ TEXT("Patrol the City"), TEXT("巡视城市") },
-		{ TEXT("/!\\ ENEMY ACTIVITY"), TEXT("/!\\ 发现敌人") },
+		{ TEXT("/!\\  ENEMY ACTIVITY"), TEXT("/!\\ 发现敌人") },
 		{ TEXT("APEX UNITS DOWN"), TEXT("已击倒 APEX 单位") },
 		{ TEXT("FREE ROAM"), TEXT("自由漫游") },
 		{ TEXT("TIME STOPPED"), TEXT("时间静止") },

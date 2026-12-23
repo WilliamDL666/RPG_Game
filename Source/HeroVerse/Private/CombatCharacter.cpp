@@ -1,5 +1,7 @@
 #include "CombatCharacter.h"
 
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
@@ -15,6 +17,9 @@ void ACombatCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	Health = MaxHealth;
+	// Bodies never push the camera: a robot stepping behind the hero used to shove the view inside the armour.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 }
 
 bool ACombatCharacter::IsStunned() const

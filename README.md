@@ -146,6 +146,12 @@ python E:/RPG/Scripts/make_ui_textures.py
 4. 空中交通：`Scripts/blender_build_vehicles.py` 建飞行汽车和送货无人机，`Scripts/import_city_vehicles.py` 导入；`ASkyTraffic`（游戏模式自动生成）开局用球形扫掠找不穿楼的航线，分低空、楼间、楼顶以上三层。
 旧的 1950 年代地图 `NYC_HeroCity` 已不再使用。
 
+## 昼夜与战斗表现
+
+- **昼夜**：`ACityClock` 控制太阳、月光、天光、雾、曝光和路灯，一整天约 24 分钟；按 **N** 快进到下一个时段（早晨 / 下午 / 黄昏 / 夜晚）。
+- **敌人残骸**：APEX 机器人死亡后核心过载并炸成 11 块物理残骸（`ARobotWreck`）。重建：`HV_STYLE=apex HV_CHUNKS=1` 运行 `blender_build_hero_armor.py`，再运行 `import_apex_wreck.py`。
+- **测试命令**：`HvTime <小时>`（负数等于按 N）、`HvAct kill | wall | climb | swing | unswing`。
+
 ## 主角装甲
 `Scripts/blender_build_hero_armor.py` 从人偶身体表面按区域裁出装甲板（头盔、面罩、面甲、胸甲、背甲、腹甲、肩甲、护臂、腰带、腿甲、护膝、护胫、战靴、发光徽记和灯条），外推加厚并保留原蒙皮权重，所以贴身且随动作变形不露缝。
 `Scripts/import_hero_armor.py` 导入为 `/Game/Characters/Hero/SKM_HeroArmor`（共用 SK_Mannequin），`AHeroCharacter::UseArmor()` 作为跟随身体姿势的子网格穿在战衣外面，主角和巨人形态都用。

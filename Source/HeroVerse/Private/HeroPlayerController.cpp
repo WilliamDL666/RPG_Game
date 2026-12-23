@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Hero_Prime.h"
+#include "CityClock.h"
 #include "EnemyCharacter.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -330,6 +331,17 @@ void AHeroPlayerController::TogglePowerMenu()
 void AHeroPlayerController::OnLanguage()
 {
 	HeroLocale::Toggle();
+}
+
+void AHeroPlayerController::OnTimeSkip()
+{
+	if (ACityClock* Clock = ACityClock::Get(GetWorld())) { Clock->SkipAhead(); }
+}
+
+void AHeroPlayerController::HvTime(float Hour)
+{
+	if (Hour < 0.f) { OnTimeSkip(); }
+	else if (ACityClock* Clock = ACityClock::Get(GetWorld())) { Clock->SetHour(Hour); }
 }
 
 void AHeroPlayerController::OnViewToggle()
@@ -684,6 +696,7 @@ void AHeroPlayerController::CreateInputAssets()
 	RevertAction = MakeAction(this, TEXT("IA_Revert"), EInputActionValueType::Boolean);
 	MenuAction = MakeAction(this, TEXT("IA_PowerMenu"), EInputActionValueType::Boolean);
 	LanguageAction = MakeAction(this, TEXT("IA_Language"), EInputActionValueType::Boolean);
+	TimeAction = MakeAction(this, TEXT("IA_Time"), EInputActionValueType::Boolean);
 	ViewAction = MakeAction(this, TEXT("IA_View"), EInputActionValueType::Boolean);
 	AttackAction = MakeAction(this, TEXT("IA_Attack"), EInputActionValueType::Boolean);
 	DiveAction = MakeAction(this, TEXT("IA_Dive"), EInputActionValueType::Boolean);
@@ -708,6 +721,7 @@ void AHeroPlayerController::CreateInputAssets()
 	MapKey(MappingContext, ConvertAction, EKeys::Gamepad_DPad_Right);
 	MapKey(MappingContext, RevertAction, EKeys::V);
 	MapKey(MappingContext, LanguageAction, EKeys::L);
+	MapKey(MappingContext, TimeAction, EKeys::N);
 	MapKey(MappingContext, ViewAction, EKeys::C);
 	MapKey(MappingContext, ViewAction, EKeys::Gamepad_RightThumbstick);
 	MapKey(MappingContext, AttackAction, EKeys::LeftMouseButton);
@@ -770,6 +784,7 @@ void AHeroPlayerController::SetupInputComponent()
 	Input->BindAction(RevertAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnRevert);
 	Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnMenu);
 	Input->BindAction(LanguageAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnLanguage);
+	Input->BindAction(TimeAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnTimeSkip);
 	Input->BindAction(ViewAction, ETriggerEvent::Started, this, &AHeroPlayerController::OnViewToggle);
 	Input->BindAction(HeroAbilityActions[0], ETriggerEvent::Started, this, &AHeroPlayerController::OnAbility1);
 	Input->BindAction(HeroAbilityActions[1], ETriggerEvent::Started, this, &AHeroPlayerController::OnAbility2);
