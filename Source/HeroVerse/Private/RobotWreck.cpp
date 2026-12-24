@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HeroFX.h"
+#include "PowerEffect.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -127,9 +128,8 @@ ARobotWreck* ARobotWreck::Burst(USkeletalMeshComponent* Body, const FVector& Pus
 		Wreck->Pieces.Add(Part);
 	}
 
-	// A quick orange fireball rather than the stock white one, so the flying pieces stay readable.
-	AHeroFX::Pattern(World, Core, 150.f * Power, FLinearColor(1.f, 0.33f, 0.06f), 0.38f, EPowerShape::Flare);
-	AHeroFX::Pattern(World, Core, 85.f * Power, FLinearColor(1.f, 0.7f, 0.3f), 0.22f, EPowerShape::Flare, FMath::VRand());
+	// A small fireball, so the flying pieces stay readable.
+	APowerEffect::Blast(World, Core, 78.f * Power, EBlastHue::Fire, false);
 	AHeroFX::Sparks(World, Core, ESpark::Burst, 1.3f * Power);
 	AHeroFX::SpawnShockwave(World, Core - FVector(0.f, 0.f, 40.f), 260.f * Power, FLinearColor(1.f, 0.4f, 0.1f), 0.3f);
 	AHeroFX::Sound(World, Core, EHeroCue::Rupture, FMath::FRandRange(0.92f, 1.08f) / FMath::Sqrt(Power));

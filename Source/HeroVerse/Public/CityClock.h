@@ -30,6 +30,9 @@ public:
 	void SkipAhead();
 	void SetHour(float NewHour);
 
+	/** Where the sun (or moon) is, what it sheds on a white wall facing it, and the same for the open sky. False if there is none. */
+	bool GetSun(FVector& Toward, FLinearColor& Light, FLinearColor& Air) const;
+
 	float GetHour() const { return Hour; }
 	/** 0..1 each: clouds dim the sun, fog thickens the air. */
 	void SetWeather(float Rain, float Mist);

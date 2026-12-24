@@ -78,7 +78,7 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 				AGroundScar::Leave(GetWorld(),EndPoint,120.f,9.f,FLinearColor(.15f,.55f,1.f),false,-Fwd);
 				AHeroCinema::Impact(this,EndPoint,.6f);
 			}
-			Glow(Tip-Fwd*46,Azure,12.f,560.f);
+			Glow(Tip-Fwd*46,Azure,7.f,560.f);
 		}
 		else {Glow(Hand,Azure,3.6f,240.f);}
 		return;
@@ -94,50 +94,37 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 			bMarked=true;
 			AGroundScar::Leave(GetWorld(),P+Up*20,430.f*Scale,10.f,FLinearColor(.05f,1.f,.7f));
 			AHeroCinema::Impact(this,P+Up*50,1.15f*Scale);
+			Billow(GetWorld(),P,720.f*Scale);
 		}
-		C.Flare(P+Up*70,360.f*Scale,Aqua,.7f*(1.f-Ease(T/.16f)));
-		C.Streak(P+Up*70,1300.f*Scale,Aqua,1.f-Ease(T/.3f));
-		C.Embers(At+Up*30,48,1500.f*Scale,T,FLinearColor(.45f,1.f,.85f),Up*.5f,P.Z+3.f,3,.95f);
-		for(int32 I=0;I<20;I++)
+		// The street does the talking: a pressure front, a wall of dust, slabs torn loose. The energy only shows in the cracks.
+		const FLinearColor Hot(.16f,1.f,.74f);
+		C.Flare(P+Up*50,210.f*Scale,Hot,.55f*(1.f-Ease(T/.11f)));
+		C.Streak(P+Up*50,700.f*Scale,Hot,.45f*(1.f-Ease(T/.18f)));
+		C.Embers(At+Up*20,54,1500.f*Scale,T,FLinearColor(1.f,.72f,.4f),Up*.5f,P.Z+3.f,3,1.05f);
+		TArray<FVector> Split,Spur;
+		for(int32 I=0;I<17;I++)
 		{
-			// A wall of street dust rides just behind the wave.
-			const float V=Clamp01(T/(.85f+.2f*Rnd(I)));
-			C.Blaze(At+Circle(I*.31416f+.12f*Rnd(I))*(D*(.86f+.2f*Rnd(I+3)))+Up*((36.f+110.f*V)*Scale),(75.f+165.f*V)*Scale,.36f+.6f*V,0.f,.72f*(1.f-Ease(V)),.8f,I*1.7f,0,I&1);
-		}
-		for(int32 I=0;I<21;I++)
-		{
-			const float A=2.f*PI*I/21.f;
-			const FVector F=Circle(A),Side=Up^F;
-			auto Crack=[&](float U)
+			const float A=2.f*PI*(I+.4f*Rnd(I))/17.f, Reach=D*(.35f+.62f*Rnd(I*3));
+			FPowerCanvas::Fork(Split,At,At+Circle(A)*Reach,.07f,I*5+2,5,0);
+			for(FVector& Q:Split) {Q.Z=At.Z;}
+			C.Arc(Split,3.4f,Hot,.8f*Force,.8f);
+			if(I%2)
 			{
-				const float Depth=U*(.27f+Rnd(I)*.67f);
-				return At+F*(D*Depth)+Side*((8.f+Depth*28.f)*FMath::Sin(23.f*U+I)*U);
-			};
-			C.Curve(10,2.5f+3.45f*Rnd(I),Aqua,.95f,Crack,.85f);
-			const FVector Split=Crack(.52f);
-			C.Thread(Split,Split+(F+Side*.7f)*(.19f*D),2.5f,Aqua,.67f,.9f);
-			for(int32 J=0;J<3;J++)
-			{
-				C.Curve(14,J==0?18.f:5.5f,J==2?Ice:Aqua,Force*(J==0?.42f:.98f),[&](float U)
-				{
-					const float Q=A+U*.313f;
-					const float R=D*(1.f+.023f*FMath::Sin(Q*28.f+J+T*28.f))-(J*21.f+Rnd(I)*11.f);
-					return At+Circle(Q)*R+Up*(11.f+9.f*J+(9.f+6.f*J)*FMath::Sin(U*6.f+I+T*19.f));
-				},.65f);
+				const int32 K=10+I%7;
+				FPowerCanvas::Fork(Spur,Split[K],Split[K]+Circle(A+(I%4==1?.7f:-.7f))*(Reach*.35f),.09f,I*7+1,4,0);
+				for(FVector& Q:Spur) {Q.Z=At.Z;}
+				C.Arc(Spur,2.4f,Hot,.6f*Force,.9f);
 			}
-			C.Flow(16,23.f,Aqua,Force*.46f,[&](float U){
-				return At+Circle(A+U*.475f)*(D*(.99f+.026f*FMath::Sin(7*U+I)))+Up*(15.f+20.f*U);
-			});
 		}
-		for(int32 I=1;I<=92;++I)
+		for(int32 I=1;I<=120;++I)
 		{
-			const float U=Clamp01((T-Rnd(I)*.13f)/(.57f+.41f*Rnd(3*I)));
+			const float U=Clamp01((T-Rnd(I)*.1f)/(.6f+.45f*Rnd(3*I)));
 			if(U<=0.f || U>=1.f) {continue;}
-			const FVector Q=At+Circle(2.4f*I)*(((150.f+370.f*Rnd(I))*Wave+149.f*U)*Scale)+Up*(U*(1.f-U)*(120.f+630.f*Rnd(I+32))*Scale);
-			if(I%3) {C.Chip(Q,(4.f+12.f*Rnd(I+6))*(.4f+.6f*Scale),I+U*8,Rock,.94f);}
-			else {C.Thread(Q,Q-Up*(9.f+29.f*Rnd(I)),3.1f,Ice,.74f*(1.f-U),.84f);}
+			const bool bSlab=I%9==0;
+			const FVector Q=At+Circle(2.4f*I)*(((120.f+400.f*Rnd(I))*Wave+149.f*U)*Scale)+Up*(U*(1.f-U)*(120.f+(bSlab?330.f:650.f)*Rnd(I+32))*Scale);
+			C.Rock(Q,(bSlab?19.f+15.f*Rnd(I+6):2.f+9.f*FMath::Square(Rnd(I+6)))*(.4f+.6f*Scale)*(1.f-Ease((U-.85f)/.15f)),I,U*(bSlab?2.5f:9.f));
 		}
-		Glow(At+Up*128,Aqua,3.4f*Force,1000.f*Scale);
+		Glow(At+Up*110,Hot,1.1f*Force,850.f*Scale);
 		return;
 	}
 
@@ -199,7 +186,7 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 		C.Blaze(P+Plane(I*.698f+T*2.4f-V*2.6f,A,B)*(R*(1.2f+3.4f*V))+Up*(40.f*Lens*(Rnd(I)-.5f)),(45.f+80.f*V)*Lens,.2f+.35f*V,.55f*(1.f-V),.42f*FMath::Sin(PI*V)*Birth,.05f,I+T*2.f,2,I&1);
 	}
 	C.Streak(P,R*7.f,Violet,.5f*Birth*Lens);
-	Glow(P,Violet,12.f*Birth,900.f);
+	Glow(P,Violet,5.f*Birth,900.f);
 }
 
 void APowerEffect::DrawMotion(FPowerCanvas& C)
@@ -397,10 +384,12 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 				return P+Circle(A)*((74.f+Lift*112.f)*(.65f+.38f*U))+Up*((1.f-U)*Height);
 			});
 		}
-		for(int32 I=0;I<14;I++)
+		for(int32 I=0;I<9;I++)
 		{
-			const float V=FMath::Frac(T*1.5f+Rnd(I));
-			C.Blaze(P+Circle(I*2.4f+T*3.f)*((60.f+120.f*Lift)*(.6f+.5f*V))+Up*(V*Height*.9f),(70.f+90.f*V)*(.7f+Lift),.06f+.42f*V,.9f*(1.f-V),.5f*FMath::Sin(PI*V),.15f,I*1.7f+T,0,I&1);
+			// Low fire round the feet: it must not hide the body that is growing.
+			const FVector Spot=Circle(I*2.4f+T*1.5f);
+			const float Clear=1.f-.85f*Ease(float(Spot.Dot((C.Eye-P).GetSafeNormal2D()))/.6f);
+			C.Flame(P+Spot*((80.f+150.f*Lift)*(.7f+.4f*Rnd(I+5))),Up+Circle(I*2.4f+1.4f)*.25f,Height*(.24f+.3f*Rnd(I+2)),T*1.3f,.3f*Clear*(1.f-Ease((T-.8f)/.35f)),.7f*Clear,I);
 		}
 		C.Embers(P+Up*60,50,1100.f,FMath::Fmod(T,.6f),Gold,Up*1.1f,P.Z+3.f,FMath::FloorToInt(T/.6f),.75f);
 		C.Streak(P+Up*(.5f*Height),900.f,Gold,.7f*(1.f-Ease(T/.5f)));
@@ -466,11 +455,7 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 			bMarked=true;
 			AGroundScar::Leave(GetWorld(),P+Up*20,460.f,14.f,FLinearColor(1.f,.4f,.08f));
 			AHeroCinema::Impact(this,P+Up*50,1.4f);
-		}
-		for(int32 I=0;I<16;I++)
-		{
-			const float V=Clamp01(U*(.9f+.4f*Rnd(I)));
-			C.Blaze(P+Circle(I*.3927f)*(130.f+620.f*FMath::Sqrt(V))+Up*(50.f+90.f*V),130.f+230.f*V,.36f+.6f*V,0.f,.75f*(1.f-Ease(V)),.85f,I*1.7f,0,I&1);
+			Billow(GetWorld(),P,1150.f);
 		}
 		if(Remaining<=-.08f) {Glow(P+Up*151,Gold,6.f*(1-U),900.f);}
 	}

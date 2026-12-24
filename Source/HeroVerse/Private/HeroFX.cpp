@@ -101,6 +101,17 @@ void AHeroFX::SpawnBeam(UWorld* World, const FVector& Start, const FVector& End,
 void AHeroFX::SpawnShockwave(UWorld* World, const FVector& Center, float Size, const FLinearColor& Color, float Seconds)
 {
 	Pattern(World,Center+FVector(0,0,14),Size,Color,Seconds,EPowerShape::Wave);
+	if(Size<300.f || !World) {return;}
+	// Most of what a shock wave shows is the dirt it lifts. One cloud is enough when several waves start together.
+	static double LastTime=-1.;
+	static FVector LastAt=FVector::ZeroVector;
+	const double Now=World->GetTimeSeconds();
+	if(Now>=LastTime && Now-LastTime<.25 && FVector::DistSquared(LastAt,Center)<FMath::Square(600.)) {return;}
+	FHitResult Floor;
+	if(!World->LineTraceSingleByChannel(Floor,Center+FVector(0,0,40),Center-FVector(0,0,190),ECC_WorldStatic)) {return;}
+	LastTime=Now;
+	LastAt=Center;
+	APowerEffect::Billow(World,Floor.ImpactPoint,FMath::Min(Size*.8f,700.f),Floor.ImpactNormal);
 }
 
 void AHeroFX::Tick(float DeltaSeconds)
@@ -125,7 +136,7 @@ void AHeroFX::Rebuild()
 		const int32 V=P.Num();
 		P.Append({A,B,C,D});
 		Id.Append({V,V+1,V+2,V,V+2,V+3});
-		const float Brightness=(Shape==EPowerShape::Web || Shape==EPowerShape::Chrono || Shape==EPowerShape::Wave) ? .46f : .81f;
+		const float Brightness=(Shape==EPowerShape::Web || Shape==EPowerShape::Chrono || Shape==EPowerShape::Wave) ? .2f : .81f;
 		Color.A=Inner*Fade*Brightness;
 		const FColor I=Color.ToFColor(false);
 		Color.A=Outer*Fade*Brightness;

@@ -1,7 +1,7 @@
-"""Builds the film-look effect materials in /Game/HeroVerse/Cinema (import SourceArt/FX/T_Blast.png first; this does it).
+"""Builds the film-look effect materials in /Game/HeroVerse/Cinema and imports their flipbooks from SourceArt/FX.
 
-M_Blaze    simulated fire and smoke sprites, any hue      M_Strand / M_Current  energy lines and streams with a white-hot core
-M_Shard    solid rock and ice                             M_Lava                the burning rock of a meteor
+M_Blaze    simulated fire, smoke and dust, lit by the sun     M_Strand / M_Current  energy lines and streams with a white-hot core
+M_Shard    broken rock      M_Ice  ice that bends the view  M_Lava                the burning rock of a meteor
 M_Shield   the hexagonal energy dome                      M_Scorch              glowing cracks, soot or frost on the ground
 M_Lens     screen: shock waves bend the picture, blur and colour fringes on impact
 
@@ -12,16 +12,21 @@ mel, eal, tools = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary, unre
 FOLDER, P = "/Game/HeroVerse/Cinema", unreal.MaterialProperty
 NIGHT = unreal.load_asset("/Game/City/MPC_City")
 
-task = unreal.AssetImportTask()
-for k, v in dict(filename="E:/RPG/SourceArt/FX/T_Blast.png", destination_path=FOLDER, destination_name="T_Blast", automated=True, replace_existing=True, save=False).items():
-    task.set_editor_property(k, v)
-tools.import_asset_tasks([task])
-blast = unreal.load_asset(FOLDER + "/T_Blast")
-blast.set_editor_property("srgb", False)
-blast.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
-blast.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_EFFECTS)
-blast.set_editor_property("never_stream", True)
-eal.save_loaded_asset(blast)
+# Flipbooks from Scripts/blender_sim_fx.py and pack_fx.py. A and B hold heat, light from five sides and opacity; M the motion between frames.
+BOOKS = {}
+for book in ("Blast", "Flame", "Dust"):
+    for part in "ABM":
+        name = "T_%s_%s" % (book, part)
+        task = unreal.AssetImportTask()
+        for k, v in dict(filename="E:/RPG/SourceArt/FX/%s.png" % name, destination_path=FOLDER, destination_name=name, automated=True, replace_existing=True, save=False).items():
+            task.set_editor_property(k, v)
+        tools.import_asset_tasks([task])
+        tex = BOOKS[book[0] + part] = unreal.load_asset(FOLDER + "/" + name)
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP if part == "M" else unreal.TextureCompressionSettings.TC_BC7)
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_EFFECTS)
+        tex.set_editor_property("never_stream", True)
+        eal.save_loaded_asset(tex)
 
 
 class Mat:
@@ -98,34 +103,55 @@ NOISE = """struct FN {
 } N;
 """
 
-# ---- fire and smoke. UV.x = hue number + 0..1 across the sprite; colour = heat, density, soot..dust, frame
+# ---- fire, smoke and dust. UV.x = 10 * book + hue + 0..1 across; colour = heat, density, soot..dust (0.85)..vapour; Turn = cos, sin of the sprite;
+# Extra = mirrored (-1) or not, frame. Fire is a black body; smoke is lit by the real sun and by the effect's own lamp.
+BOOK = """struct FF {
+  float4 cell(Texture2D t, SamplerState s, float2 q, float f, float2 dx, float2 dy) { return t.SampleGrad(s, (clamp(q, 0.004, 0.996) + float2(fmod(f, 8), floor(f / 8))) / 8, dx, dy); }
+  void read(Texture2D A, Texture2D B, Texture2D M, SamplerState s, float2 q, float f, float last, float2 dx, float2 dy, out float4 a, out float4 b) {
+    float k = frac(f), f0 = min(floor(f), 63), f1 = f0 + 1 > 63 ? last : f0 + 1;
+    float2 q0 = q - (cell(M, s, q, f0, dx, dy).rg - 0.502) * float2(2, -2) * 0.03 * k;
+    float2 q1 = q + (cell(M, s, q, f1, dx, dy).rg - 0.502) * float2(2, -2) * 0.03 * (1 - k);
+    a = lerp(cell(A, s, q0, f0, dx, dy), cell(A, s, q1, f1, dx, dy), k);
+    b = lerp(cell(B, s, q0, f0, dx, dy), cell(B, s, q1, f1, dx, dy), k); }
+  float side(float3 d, float4 a, float4 b) { float3 w = d * d;
+    return w.x * (d.x > 0 ? b.r : a.b) + w.y * (d.y > 0 ? a.g : b.g) + w.z * (d.z > 0 ? b.b : saturate(1.2 - a.a) * 1.5); }
+  // The colour of a black body from 980 to 2200 K. Its true brightness spans a thousandfold, more than a film holds, so that part is gentler.
+  float3 body(float f) { float t = 0.98 + 1.22 * pow(f, 1.2); float3 w = float3(0.610, 0.550, 0.465), c = pow(w, -5) * exp(-14.388 / (w * t)); return c / c.r * 9 * pow(f, 2.1); }
+} F;
+"""
 m = Mat("M_Blaze", B.BLEND_ALPHA_COMPOSITE, SM.MSM_UNLIT)
-tex = m.node("TextureObject", texture=blast, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-uv, v = m.node("TextureCoordinate"), m.vertex()
-near, far, night = m.node("PixelDepth"), m.node("SceneDepth"), m.night()
-both = m.custom(4, """float hue = floor(UV.x);
-float2 q = float2(frac(UV.x), 1 - UV.y);
-float f = V.a * 63, f0 = floor(f), f1 = min(f0 + 1, 63);
-float2 dx = ddx(UV) / 8, dy = ddy(UV) / 8;
-float4 a = Tex.SampleGrad(TexSampler, (q + float2(fmod(f0, 8), floor(f0 / 8))) / 8, dx, dy);
-float4 b = Tex.SampleGrad(TexSampler, (q + float2(fmod(f1, 8), floor(f1 / 8))) / 8, dx, dy);
-float4 t = lerp(a, b, f - f0);
-float soft = saturate((Far - Near) / 70) * saturate((Near - 50) / 170);
-float h = t.r * t.r * V.r * (hue > 0.5 ? 1.05 : 1.3);
-float3 c = pow(h, float3(1.0, 1.75, 2.9)) * float3(7.5, 4.0, 1.9);
-if (hue > 3.5) c = float3(c.b, c.r * 0.72 + c.g * 0.3, c.r * 1.1);
-else if (hue > 2.5) c = float3(c.b, c.r, c.g * 0.8 + c.r * 0.25);
-else if (hue > 1.5) c = float3(c.r * 0.62 + c.g * 0.3, c.g * 0.35 + c.b * 0.5, c.r * 1.35);
-else if (hue > 0.5) c = float3(c.b + c.r * 0.04, c.g * 0.85 + c.r * 0.22, c.r * 1.4);
-float alpha = saturate(t.a * 1.15) * V.g;
-float3 body = lerp(float3(0.055, 0.05, 0.05), float3(0.60, 0.52, 0.43), V.b);
-float3 light = t.g * float3(1.5, 1.38, 1.2) + t.b * float3(0.34, 0.42, 0.55);
-float3 smoke = body * light * lerp(1.0, 0.16, Night);
-return float4((c + smoke * alpha) * soft, alpha * soft);""", Tex=tex, UV=uv, V=v, Near=near, Far=far, Night=night)
+pages = {k: m.node("TextureObject", texture=t, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for k, t in BOOKS.items()}
+both = m.custom(4, BOOK + """float code = floor(UV.x), book = floor(code / 10), hue = code - 10 * book;
+float2 q = float2(frac(UV.x), 1 - UV.y), dx = ddx(UV) / 8, dy = ddy(UV) / 8;
+float4 a, b;
+[branch] if (book < 0.5) F.read(BA, BB, BM, BASampler, q, Extra.y, 63, dx, dy, a, b);
+else [branch] if (book < 1.5) F.read(FA, FB, FM, BASampler, q, Extra.y, 0, dx, dy, a, b);
+else F.read(DA, DB, DM, BASampler, q, Extra.y, 63, dx, dy, a, b);
+// Dust thins out in front of the lens, so the hero stays in view.
+float soft = saturate((Far - Near) / 70) * (book > 1.5 ? saturate((Near - 160) / 440) : saturate((Near - 50) / 170));
+float f = a.r * pow(V.r, 0.3) * step(0.004, V.r);
+float3 c = F.body(f) * smoothstep(0, 0.12, f);
+if (hue > 0.5) {
+  float3 tint = hue > 3.5 ? float3(0.16, 0.75, 1) : hue > 2.5 ? float3(0.08, 1, 0.42) : hue > 1.5 ? float3(0.42, 0.10, 1) : float3(0.08, 0.36, 1);
+  c = c.r * lerp(tint, 1, 0.8 * pow(saturate(c.r / 9), 3)) * 0.75; }
+float alpha = saturate(a.a * 1.06) * V.g;
+float3 X = Turn.x * View.ViewRight + Turn.y * View.ViewUp, Y = Turn.x * View.ViewUp - Turn.y * View.ViewRight, Z = -View.ViewForward;
+X *= Extra.x;
+float3 lamp = LampAt.xyz - WP; float away = length(lamp); lamp /= max(away, 1);
+float reach = pow(saturate(1 - pow(away / max(LampAt.w, 1), 2)), 2);
+float open = a.g * 0.5 + b.b * 0.22 + (a.b + b.r) * 0.14;
+float3 light = SunCol.rgb * F.side(float3(dot(SunDir.xyz, X), dot(SunDir.xyz, Y), dot(SunDir.xyz, Z)), a, b) + SkyCol.rgb * open;
+light += Ex * (LampCol.rgb * (F.side(float3(dot(lamp, X), dot(lamp, Y), dot(lamp, Z)), a, b) * 0.85 + 0.15 * open) * reach + float3(0.05, 0.065, 0.09) * open);
+float3 albedo = V.b < 0.85 ? lerp(float3(0.030, 0.026, 0.024), float3(0.235, 0.198, 0.160), V.b / 0.85) : lerp(float3(0.235, 0.198, 0.160), float3(0.56, 0.62, 0.68), (V.b - 0.85) / 0.15);
+return float4((c * Ex + albedo * light * alpha) * soft, alpha * soft);""",
+    UV=m.node("TextureCoordinate"), Turn=m.node("TextureCoordinate", coordinate_index=1), Extra=m.node("TextureCoordinate", coordinate_index=2),
+    V=m.vertex(), Near=m.node("PixelDepth"), Far=m.node("SceneDepth"), WP=m.node("WorldPosition"),
+    SunDir=m.vector4("SunDir", 0.3, 0.4, 0.85, 0), SunCol=m.vector4("SunCol", 3, 2.8, 2.5, 0), SkyCol=m.vector4("SkyCol", 0.5, 0.6, 0.8, 0),
+    LampAt=m.vector4("LampAt", 0, 0, 0, 1), LampCol=m.vector4("LampCol", 0, 0, 0, 0), Ex=m.exposed(m.node("Constant3Vector", constant=unreal.LinearColor(1, 1, 1, 1)), 0.88), **pages)
 rgb, a = m.node("ComponentMask", r=True, g=True, b=True, a=False), m.node("ComponentMask", r=False, g=False, b=False, a=True)
 mel.connect_material_expressions(both, "", rgb, "")
 mel.connect_material_expressions(both, "", a, "")
-m.out(m.exposed(rgb, 0.88), "EMISSIVE_COLOR")
+m.out(rgb, "EMISSIVE_COLOR")
 m.out(a, "OPACITY")
 m.done()
 
@@ -165,20 +191,52 @@ return (V.rgb * (veil * 2.3 + vein * 1.9) + hot * ridge * 2.4 * V.a) * V.a * end
 m.out(m.exposed(glow, 0.9), "EMISSIVE_COLOR")
 m.done()
 
-# ---- solid pieces. Vertex alpha: under a half is rock (0 cold, 0.5 molten), above is ice. UV.y runs up a crystal.
+# ---- broken street. Vertex alpha: 0 cold, 0.5 molten
 m = Mat("M_Shard", B.BLEND_OPAQUE, SM.MSM_DEFAULT_LIT)
-uv, v, pos = m.node("TextureCoordinate"), m.vertex(), m.node("WorldPosition")
-fres = m.node("Fresnel", exponent=2.6, base_reflect_fraction=0.03)
-m.out(m.custom(3, NOISE + "float ice = step(0.55, V.a); float g = N.fbm(P / 9); return lerp(V.rgb * (1.1 + 2.6 * g), V.rgb * lerp(0.35, 1.0, UV.y) * (0.8 + 0.4 * g), ice);", V=v, UV=uv, P=pos), "BASE_COLOR")
-m.out(m.custom(1, NOISE + "return lerp(0.88, 0.05 + 0.22 * smoothstep(0.45, 0.75, N.fbm(P / 6)), step(0.55, V.a));", V=v, P=pos), "ROUGHNESS")
-m.out(m.custom(1, "return lerp(0.4, 1, step(0.55, V.a));", V=v), "SPECULAR")
-shine = m.custom(3, NOISE + """float ice = step(0.55, V.a);
-float heat = saturate(V.a * 2) * (1 - ice), g = N.fbm(P / 7);
+v, pos = m.vertex(), m.node("WorldPosition")
+m.out(m.custom(3, NOISE + "float g = N.fbm(P / 9), grit = N.n(P * 0.9); return V.rgb * (0.8 + 2.4 * g) * (0.7 + 0.6 * grit);", V=v, P=pos), "BASE_COLOR")
+m.out(m.custom(1, NOISE + "return 0.78 + 0.2 * N.n(P / 3);", P=pos), "ROUGHNESS")
+m.out(m.node("Constant", r=0.35), "SPECULAR")
+m.out(m.exposed(m.custom(3, NOISE + """float heat = saturate(V.a * 2), g = N.fbm(P / 7);
 float molten = heat * smoothstep(0.62 - heat * 0.4, 0.8, g + heat * 0.25);
-float3 lava = pow(molten, float3(1, 2.2, 4)) * float3(9, 3.2, 0.9);
-float3 cold = float3(0.05, 0.42, 0.85) * (F * 1.7 + pow(UV.y, 3) * 0.5 + 0.05 + 0.35 * pow(saturate(1 - abs(g - 0.5) * 9), 2));
-return lava + cold * ice;""", V=v, UV=uv, P=pos, F=fres)
-m.out(m.exposed(shine, 0.8), "EMISSIVE_COLOR")
+return pow(molten, float3(1, 2.2, 4)) * float3(9, 3.2, 0.9);""", V=v, P=pos), 0.8), "EMISSIVE_COLOR")
+m.done()
+
+# ---- ice: bends the street behind it, tints what passes through, cracks and bubbles at several depths. UV.y runs up a crystal.
+ICE = NOISE + """float3 bump = float3(N.fbm(P / 10), N.fbm(P / 10 + 7.7), N.fbm(P / 10 + 15.1)) - 0.5 + 0.35 * (float3(N.n(P / 2.6), N.n(P / 2.6 + 5), N.n(P / 2.6 + 11)) - 0.5);
+float3 n = normalize(Nrm + bump * 0.32);
+float edge = 1 - saturate(abs(dot(n, Cam)));
+float spots = N.fbm(P / 17 + 3);
+float frost = saturate(smoothstep(0.26, 0.0, UV.y + (spots - 0.5) * 0.45) * 0.8 + smoothstep(0.58, 0.76, spots) * 0.4 + pow(edge, 4) * 0.35);
+"""
+m = Mat("M_Ice", B.BLEND_TRANSLUCENT, SM.MSM_DEFAULT_LIT, two_sided=False)
+m.m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+m.m.set_editor_property("tangent_space_normal", False)
+ice = dict(UV=m.node("TextureCoordinate"), P=m.node("WorldPosition"), Nrm=m.node("VertexNormalWS"), Cam=m.node("CameraVectorWS"))
+seen = []
+for i, k in enumerate((0.86, 1.0, 1.16)):   # red bends least: a thin rainbow along the edges
+    shift = m.custom(2, ICE + "return float2(dot(n, View.ViewRight), -dot(n, View.ViewUp) * 1.6) * -0.055 * %.2f * saturate(420 / Near);" % k, Near=m.node("PixelDepth"), **ice)
+    look = m.node("SceneColor", input_mode=unreal.MaterialSceneAttributeInputMode.OFFSET_FRACTION)
+    assert mel.connect_material_expressions(shift, "", look, mel.get_material_expression_input_names(look)[0])
+    seen.append(look)
+FLAWS = """float cracks = 0, air = 0;
+for (int i = 0; i < 4; i++) {
+  float3 p = P - Cam * (4 + i * 8.0);
+  float a = N.fbm(p * float3(1, 1, 0.5) / 15 + i * 5.3);
+  // Flaws come in clusters; most of a crystal is clear.
+  cracks += pow(saturate(1 - abs(a - 0.5) * 46), 2) * (1 - i * 0.2) * smoothstep(0.46, 0.66, N.fbm(p / 33 + i * 9.1));
+  float3 c = p / 5.5 + i * 3.1; float h = N.h(floor(c));
+  air += smoothstep(0.42 * h, 0.2 * h, length(frac(c) - 0.5)) * step(0.86, h) * (1 - i * 0.2); }
+"""
+m.out(m.custom(3, ICE + FLAWS + "return lerp(float3(0.02, 0.05, 0.07), float3(0.52, 0.62, 0.70), saturate(frost * 0.85 + cracks * 0.45 + air * 0.35));", **ice), "BASE_COLOR")
+m.out(m.custom(1, ICE + "return saturate(0.07 + 0.6 * frost + 0.12 * N.n(P / 4));", **ice), "ROUGHNESS")
+m.out(m.node("Constant", r=0.6), "SPECULAR")
+m.out(m.custom(3, ICE + "return n;", **ice), "NORMAL")
+m.out(m.node("Constant", r=1.0), "OPACITY")
+m.out(m.custom(3, ICE + FLAWS + """float thick = lerp(1.9, 0.45, UV.y) * (1.15 - 0.6 * edge);
+float3 through = float3(R.r, G.g, Bl.b) * exp(-float3(1.25, 0.36, 0.20) * thick);
+return through * (1 - saturate(frost * 0.8 + cracks * 0.4)) + Ex * float3(0.010, 0.050, 0.075) * (0.5 + cracks * 1.5 + pow(edge, 3) * 2);""",
+    R=seen[0], G=seen[1], Bl=seen[2], Ex=m.exposed(m.node("Constant3Vector", constant=unreal.LinearColor(1, 1, 1, 1)), 0.8), **ice), "EMISSIVE_COLOR")
 m.done()
 
 # ---- meteor: the engine sphere pushed into a boulder, burning in its cracks
@@ -259,9 +317,11 @@ look = m.custom(3, """float2 vp = View.ViewSizeAndInvSize.xy; float aspect = vp.
 float2 bend = 0; float4 s[4] = { S0, S1, S2, S3 };
 for (int i = 0; i < 4; i++) {
   float2 d = (UV - s[i].xy) * float2(aspect, 1); float r = length(d) + 1e-4;
-  float w = 0.018 + 0.16 * s[i].z, x = (r - s[i].z) / w;
-  bend -= d / r * s[i].w * exp(-x * x) * (0.75 + 0.25 * sin(x * 5));
+  float w = 0.014 + 0.09 * s[i].z, x = (r - s[i].z) / w;
+  bend -= d / r * s[i].w * exp(-x * x) * (1 - 0.6 * x);
 }
+float2 hd = (UV - HZ.xy) * float2(aspect, 1); float hot = HZ.w * exp(-dot(hd, hd) / max(HZ.z * HZ.z, 1e-4));
+bend += hot * float2(sin(UV.y * 190 + UV.x * 60 + T * 19 + 2.5 * sin(UV.x * 83 + T * 5)) * (0.6 + 0.4 * sin(UV.y * 71 - T * 7)), 0.5 * sin(UV.x * 150 + UV.y * 90 + T * 14));
 float2 at = UV + bend / float2(aspect, 1);
 float2 pull = (B.xy - at) * B.z, fringe = (at - 0.5) * B.w + bend * 0.35;
 float start = frac(sin(dot(UV * vp, float2(12.9898, 78.233))) * 43758.5);
@@ -273,6 +333,6 @@ for (int k = 0; k < 9; k++) {
   sum += SceneTextureLookup(ViewportUVToSceneTextureUV(u, 14), 14, false).rgb * tone; weight += tone;
 }
 // The raw lookup is pre-exposed, and the engine pre-exposes the result again.
-return sum / weight * View.OneOverPreExposure + 0 * Scene.rgb;""", UV=(place, "ViewportUV"), Scene=(scene, "Color"), B=m.vector4("Blur", 0.5, 0.5, 0, 0), **shocks)
+return sum / weight * View.OneOverPreExposure + 0 * Scene.rgb;""", UV=(place, "ViewportUV"), Scene=(scene, "Color"), B=m.vector4("Blur", 0.5, 0.5, 0, 0), HZ=m.vector4("Haze", 0.5, 0.5, 0.1, 0), T=m.node("Time"), **shocks)
 m.out(look, "EMISSIVE_COLOR")
 m.done()

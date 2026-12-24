@@ -38,6 +38,8 @@ public:
 	float GetTrauma() const { return Trauma; }
 	/** Bends light round a place for this frame, like a lens: call it every tick while it lasts. */
 	void Warp(const FVector& At, float Radius, float Strength) { WarpAt = At; WarpSize = FVector2D(Radius, Strength); WarpFrame = GFrameCounter; }
+	/** Air shaking over a fire this frame. The strongest one in view wins. Strength 1 is a burning crater. */
+	void Heat(const FVector& At, float Radius, float Strength);
 	void EndShot();
 	/** 0..1: how far the black bars are in. The HUD steps aside with it. */
 	float GetBars() const { return Bars; }
@@ -58,6 +60,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<class UPointLightComponent>> Lamps;
 	void Light(const FVector& Subject, const FVector& Eye, float Size, float Amount);
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> Specks;
+	UPROPERTY() TObjectPtr<class UDecalComponent> Stain;
 	double Opened = 0.;
 	bool bRehearsing = true;
 	float Glide = 0.f;
@@ -66,7 +69,9 @@ private:
 	float Smear = 0.f;
 	FVector WarpAt = FVector::ZeroVector;
 	FVector2D WarpSize = FVector2D::ZeroVector;
-	uint64 WarpFrame = 0;
+	uint64 WarpFrame = 0, HeatFrame = 0;
+	FVector HeatAt = FVector::ZeroVector;
+	FVector2D HeatSize = FVector2D::ZeroVector;
 	FVector SmearAt = FVector::ZeroVector;
 
 	EHeroShot Shot = EHeroShot::Rise;

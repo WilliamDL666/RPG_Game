@@ -193,7 +193,7 @@ void AHero_Prime::Landed(const FHitResult& Hit)
 	AddCameraShake(FMath::Min(14.f,Fall*.006f));
 	if (Fall>1900.f && Run<=280.f) { if (AHeroCinema* Cam=AHeroCinema::Get(this)) { Cam->Shoot(EHeroShot::Rise,this,1.15f,.4f); } }
 	APowerEffect::Play(EPowerEffect::Quake,this,GetActorLocation()-FVector(0,0,88),.9f,nullptr,FVector::ZeroVector,FMath::Clamp(Fall*.00035f,.35f,.9f));
-	AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,86),FMath::Clamp(Fall*.2f,200.f,460.f),HeroColor,.4f);
+	AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,86),FMath::Clamp(Fall*.2f,200.f,290.f),HeroColor,.4f);
 }
 
 void AHero_Prime::HandleJumpReleased() { bRise=false; Super::HandleJumpReleased(); }

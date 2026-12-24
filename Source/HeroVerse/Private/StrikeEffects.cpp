@@ -106,14 +106,10 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 			bMarked=true;
 			AGroundScar::Leave(GetWorld(),P,Scale*.75f,11.f,FLinearColor(.1f,1.f,.5f),false,N);
 			AHeroCinema::Impact(this,P,1.1f);
+			Billow(GetWorld(),P,Scale*1.15f,N);
 		}
 		C.Streak(P,900.f,Jade,Heat);
 		C.Embers(P,52,1500.f,T,FLinearColor(.5f,1.f,.7f),N*.7f,P.Z-15.f,4,.75f);
-		for(int32 I=0;I<12;I++)
-		{
-			const float V=Clamp01(T/.77f);
-			C.Blaze(P+Plane(I*.5236f,X,Y)*(Scale*Burst*(.55f+.4f*Rnd(I)))+N*(30.f+80.f*V),(80.f+130.f*V),.34f+.6f*V,0.f,.7f*(1.f-Ease(V)),.75f,I*1.9f,0,I&1);
-		}
 		for(int32 I=0;I<15;I++)
 		{
 			const float Angle=2.f*PI*I/15.f;
@@ -175,7 +171,7 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 		{
 			C.Streak(P,420.f,Amber,Hot);
 			if(!bMarked) { bMarked=true; AHeroCinema::Impact(this,P,.5f); }
-			for(int32 I=0;I<3;I++) {C.Blaze(P+EndPoint*(30.f*I+90.f*T),(58.f+80.f*T)*Size,.2f+T*1.3f,.3f*Hot,.4f*(1.f-U),.4f,I*2.f,0,I&1);}
+			for(int32 I=0;I<3;I++) {C.Puff(P+EndPoint*(30.f*I+90.f*T),(42.f+90.f*T)*Size,.1f+T*2.f,.45f*(1.f-U),.35f,I*2.f,I&1);}
 		}
 		for(int32 I=0;I<10;I++)
 		{

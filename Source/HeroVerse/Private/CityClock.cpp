@@ -159,6 +159,17 @@ void ACityClock::Tick(float DeltaSeconds)
 	TickLamps();
 }
 
+bool ACityClock::GetSun(FVector& Toward, FLinearColor& Light, FLinearColor& Air) const
+{
+	const ADirectionalLight* Lamp = Sun && Sun->GetLightComponent()->IsVisible() ? Sun : Moon;
+	if (!Lamp) { return false; }
+	Toward = -Lamp->GetActorForwardVector();
+	Light = Lamp->GetLightComponent()->GetLightColor() * (Lamp->GetLightComponent()->Intensity / PI);
+	const float Bright = Light.GetLuminance();
+	Air = FLinearColor(0.72f, 0.94f, 1.25f) * (Bright * 0.2f);
+	return true;
+}
+
 void ACityClock::Apply()
 {
 	LitHour = Hour;

@@ -176,9 +176,13 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 - **夜间窗灯**：`Scripts/add_city_windows.py`（编辑器 Python 命令脚本）给本地城市包的 `M_Main01` 加上随机亮灯的房间，由 `/Game/City/MPC_City` 的 `Night` 参数控制。城市包不在仓库里，换电脑后需要重跑一次。
 - **电影镜头与特效**：
   - `AHeroCinema`（玩家的 CameraManager）负责特写镜头 `Shoot`、慢动作 `Slow`、镜头震动 `AddTrauma`、冲击波折射和径向模糊 `Impact`，以及调色、景深和补光。两次特写至少隔 5 秒；暂停菜单的“电影镜头”可关闭特写和慢动作。
-  - 爆炸火焰来自 Blender Mantaflow 流体模拟：`Scripts/blender_sim_blast.py` 模拟并渲染，`Scripts/pack_blast.py` 打包成 `SourceArt/FX/T_Blast.png`（8×8 帧，R 火焰、G 主光、B 环境光、A 不透明度）。代码里调用 `APowerEffect::Blast`；火花用 `APowerEffect::Shower`；地面焦痕和裂纹用 `AGroundScar::Leave`。
+  - 爆炸、火焰和扬尘来自 Blender Mantaflow 流体模拟。先用 `Scripts/blender_sim_fx.py` 模拟并渲染 `blast`、`flame`、`dust` 三种，再用 `Scripts/pack_fx.py` 打包到 `SourceArt/FX`，每种三张 8×8 帧贴图：`_A`（R 热量、G 顶光、B 左光、A 不透明度）、`_B`（R 右光、G 底光、B 正面光）、`_M`（到下一帧的位移）。命令和参数写在两个脚本的开头。
+  - `M_Blaze` 按黑体辐射给火上色，用位移贴图在帧间过渡，烟尘按当时太阳的方向、颜色和爆炸自身的光受光（`APowerEffect::LightSmoke`、`ACityClock::GetSun`）。`M_Ice` 是会折射街景的冰。
+  - 画法在 `PowerCanvas.h`：`Blaze` 火球，`Puff` 烟尘，`Flame` 循环火焰，`Fork` 和 `Arc` 闪电，`Crystal` 冰柱。整段特效用 `APowerEffect::Blast`（爆炸）、`Billow`（扬尘）、`Shower`（火花）；地面焦痕和裂纹用 `AGroundScar::Leave`；火上方的热浪用 `AHeroCinema::Heat`。
+  - `APowerEffect` 的网格分段依次是冰、光线、光尘、气流、火烟、碎石，`Materials()` 的顺序必须与它一致。
   - 特效材质由 `Scripts/build_cinema.py` 生成到 `Content/HeroVerse/Cinema`，运行 `.\Scripts\build_cinema.ps1` 重建。`M_Lens` 用 `SceneTextureLookup` 直接采样，必须自己乘 `View.OneOverPreExposure`，否则每次冲击都会闪白。
-  - 开场黑幕后 `AHeroCinema::Rehearse` 会把每种特效材质画一遍，新增材质要加进 `APowerEffect::Materials()`。
+  - 开场黑幕后 `AHeroCinema::Rehearse` 会把每种特效材质（包括地面贴花）画一遍，新增材质要加进 `APowerEffect::Materials()`。改过材质后第一次用编辑器运行时，着色器还在编译，个别特效会暂时不显示。
+  - 特效灯光在 `APowerEffect::Glow` 里按太阳亮度调暗，夜里不会照亮整条街；同一时间只有一盏爆炸光投射阴影。
 - **编译**：`.\Scripts\test\build.ps1` 编译编辑器目标，只显示错误和结果。
 - **预加载**：`AHeroFX::Warm` 在开局载入并持有所有按名字调用的特效和音效，避免第一次爆炸时卡顿。新增这类资源时要加进列表。
 - **帧率**：`HvPerf <标签> [帧数]` 把平均、最慢 5%、最差帧和 GPU 耗时写进日志。

@@ -36,6 +36,7 @@ struct FPowerCanvas
 	const float T;
 	TArray<FPowerSprite>& Sprites;
 	FPowerGeometry& Solid;
+	FPowerGeometry& Frozen;
 
 	static FColor Color(FLinearColor C,float A)
 	{
@@ -151,7 +152,27 @@ struct FPowerCanvas
 		const float Lens=PowerArt::Ease((float(FVector::Dist(At,Eye))-Radius*.5f-60.f)/260.f);
 		Heat*=Lens; Density*=.35f+.65f*Lens;
 		if(Radius<1.f || (Heat<.01f && Density<.01f)) {return;}
-		Sprites.Add({At,Radius,PowerArt::Clamp01(Life),PowerArt::Clamp01(Heat)*Fade,PowerArt::Clamp01(Density)*Fade,DustTone,Angle,float(FVector::DistSquared(At,Eye)),Hue,bFlip});
+		Sprites.Add({At,Radius,63.f*PowerArt::Clamp01(Life),PowerArt::Clamp01(Heat)*Fade,PowerArt::Clamp01(Density)*Fade,DustTone,Angle,float(FVector::DistSquared(At,Eye)),Hue,bFlip});
+	}
+	/** A billow of dirt or vapour with no fire in it. Tone 0 is soot, .85 street dust, 1 white vapour. */
+	void Puff(FVector At,float Radius,float Life,float Density,float Tone,float Angle,bool bFlip=false) const
+	{
+		const int32 N=Sprites.Num();
+		Blaze(At,Radius,Life,0.f,Density,Tone,Angle,0,bFlip);
+		if(Sprites.Num()>N) {Sprites.Last().Book=EFireBook::Dust;}
+	}
+	/** Burning gas standing on Root and reaching along Way; loops for as long as Time runs. */
+	void Flame(FVector Root,FVector Way,float Length,float Time,float Heat,float Smoke,int32 Seed,int32 Hue=0) const
+	{
+		using namespace PowerArt;
+		const FVector View=(Root-Eye).GetSafeNormal();
+		const FVector Flat=Way-View*Way.Dot(View);
+		const float Seen=FMath::Max(.5f,float(Flat.Size()));
+		const float Angle=FMath::Atan2(float(Flat.Dot(Up)),float(Flat.Dot(Right)))-HALF_PI;
+		const float Radius=Length*.5f*Seen;
+		const int32 N=Sprites.Num();
+		Blaze(Root+Flat.GetSafeNormal(SMALL_NUMBER,Up)*(Radius*.92f),Radius,FMath::Frac(Time*.62f+Rnd(Seed)),Heat,Smoke,.05f,Angle,Hue,Seed&1);
+		if(Sprites.Num()>N) {Sprites.Last().Book=EFireBook::Flame; Sprites.Last().Frame*=64.f/63.f;}
 	}
 	/** The thin horizontal streak of an anamorphic lens. */
 	void Streak(FVector At,float Length,FLinearColor Tint,float Strength) const
@@ -185,22 +206,25 @@ struct FPowerCanvas
 			Thread(Head,Path(Time-.02f-.014f*(1.f-U)),(1.3f+1.5f*Rnd(I+4))*Fine,Tint,(1.f-U*U)*Flicker,.92f);
 		}
 	}
-	void Face(FVector A,FVector B,FVector D,FColor Tint,float V0,float V1,float V2,FVector Inside) const
+	void Face(FVector A,FVector B,FVector D,FColor Tint,float V0,float V1,float V2,FVector Inside) const { Face(Solid,A,B,D,Tint,V0,V1,V2,Inside); }
+	void Face(FPowerGeometry& To,FVector A,FVector B,FVector D,FColor Tint,float V0,float V1,float V2,FVector Inside) const
 	{
 		FVector N=((B-A)^(D-A)).GetSafeNormal();
 		const bool bTurn=N.Dot((A+B+D)/3.-Inside)<0.;
 		if(bTurn) {N=-N;}
-		const int32 I=Solid.Vertices.Num();
-		Solid.Vertices.Append({A-Origin,B-Origin,D-Origin});
-		Solid.Normals.Append({N,N,N});
-		Solid.UV.Append({FVector2D(0,V0),FVector2D(.5,V1),FVector2D(1,V2)});
-		Solid.Colors.Append({Tint,Tint,Tint});
-		if(bTurn) {Solid.Indices.Append({I,I+1,I+2});} else {Solid.Indices.Append({I,I+2,I+1});}
+		const int32 I=To.Vertices.Num();
+		To.Vertices.Append({A-Origin,B-Origin,D-Origin});
+		To.Normals.Append({N,N,N});
+		To.UV.Append({FVector2D(0,V0),FVector2D(.5,V1),FVector2D(1,V2)});
+		To.Colors.Append({Tint,Tint,Tint});
+		if(bTurn) {To.Indices.Append({I,I+1,I+2});} else {To.Indices.Append({I,I+2,I+1});}
 	}
 	/** A tumbling lump of street. Heat 0..1 makes it molten. */
-	void Rock(FVector At,float Radius,int32 Seed,float Turn,float Heat=0.f,FLinearColor Tone=FLinearColor(.045f,.041f,.038f)) const
+	void Rock(FVector At,float Radius,int32 Seed,float Turn,float Heat=0.f,FLinearColor Tone=FLinearColor(.105f,.098f,.09f)) const
 	{
 		using namespace PowerArt;
+		// No black slab across the lens either.
+		Radius*=Ease((float(FVector::Dist(Eye,At))-Radius-90.f)/210.f);
 		if(Radius<.4f) {return;}
 		const FQuat Spin(FVector(Rnd(Seed)-.5f,Rnd(Seed+1)-.5f,.4f).GetSafeNormal(),Turn+Seed);
 		// A dented, squashed block: eight corners, none of them square.
@@ -219,7 +243,7 @@ struct FPowerCanvas
 			Face(K[Q[0]],K[Q[2]],K[Q[3]],Tint,.2f,.8f,.5f,At);
 		}
 	}
-	/** A six-sided ice crystal with a cut point. */
+	/** An ice spike: uneven sides, a broken shoulder and an off-centre point. */
 	void Crystal(FVector Base,FVector Tip,float Girth,int32 Seed) const
 	{
 		using namespace PowerArt;
@@ -230,22 +254,83 @@ struct FPowerCanvas
 		Girth*=.4f+.6f*Lens;
 		const FVector Axis=(Tip-Base).GetSafeNormal(SMALL_NUMBER,FVector::UpVector);
 		const FVector X=(Axis^FVector(.31,.95,.05)).GetSafeNormal(),Y=Axis^X;
-		const FColor Tint=Color(FLinearColor(.42f,.70f,.86f),1.f);
-		FVector Low[6],High[6];
-		for(int32 I=0;I<6;++I)
+		const FColor Tint=FColor::White;
+		constexpr int32 N=7;
+		FVector Low[N],Waist[N],High[N];
+		for(int32 I=0;I<N;++I)
 		{
-			const FVector Way=Plane(I*PI/3.f+Seed,X,Y)*(Girth*(.78f+.4f*Rnd(Seed*7+I)));
-			Low[I]=Base+Way;
-			High[I]=FMath::Lerp(Base,Tip,.60+.2*Rnd(Seed+I*3))+Way*.8;
+			const FVector Way=Plane((I+.55f*Rnd(Seed*5+I))*2.f*PI/N+Seed,X,Y)*(Girth*(.6f+.65f*Rnd(Seed*7+I)));
+			Low[I]=Base+Way*1.15;
+			Waist[I]=FMath::Lerp(Base,Tip,.26+.16*Rnd(Seed+I*5))+Way*(.78+.24*Rnd(Seed*3+I));
+			High[I]=FMath::Lerp(Base,Tip,.56+.3*Rnd(Seed+I*3))+Way*(.32+.28*Rnd(Seed*9+I));
 		}
 		const FVector Mid=(Base+Tip)*.5;
-		for(int32 I=0;I<6;++I)
+		for(int32 I=0;I<N;++I)
 		{
-			const int32 J=(I+1)%6;
-			Face(Low[I],Low[J],High[J],Tint,0.f,0.f,.7f,Mid);
-			Face(Low[I],High[J],High[I],Tint,0.f,.7f,.7f,Mid);
-			Face(High[I],High[J],Tip,Tint,.7f,.7f,1.f,Mid);
+			const int32 J=(I+1)%N;
+			Face(Frozen,Low[I],Low[J],Waist[J],Tint,0.f,0.f,.35f,Mid);
+			Face(Frozen,Low[I],Waist[J],Waist[I],Tint,0.f,.35f,.35f,Mid);
+			Face(Frozen,Waist[I],Waist[J],High[J],Tint,.35f,.35f,.7f,Mid);
+			Face(Frozen,Waist[I],High[J],High[I],Tint,.35f,.7f,.7f,Mid);
+			Face(Frozen,High[I],High[J],Tip,Tint,.7f,.7f,1.f,Mid);
 		}
+	}
+	/** Ice is drawn as glass, so the far faces have to go down first. */
+	void SortIce(TArray<int32>& Last,FVector& LastEye) const
+	{
+		const int32 Num=Frozen.Indices.Num()/3;
+		if(Num==0) {return;}
+		// A new order rebuilds the whole mesh, so keep the old one until the camera has really moved.
+		if(Last.Num()==Frozen.Indices.Num() && FVector::DistSquared(LastEye,Eye)<FMath::Square(60.)) {Frozen.Indices=Last; return;}
+		TArray<TPair<float,int32>> Order;
+		Order.Reserve(Num);
+		const FVector From=Eye-Origin;
+		for(int32 I=0;I<Num;++I)
+		{
+			const int32* K=&Frozen.Indices[I*3];
+			Order.Emplace(float(FVector::DistSquared(From,(Frozen.Vertices[K[0]]+Frozen.Vertices[K[1]]+Frozen.Vertices[K[2]])/3.)),I);
+		}
+		Order.Sort([](const TPair<float,int32>& A,const TPair<float,int32>& B) {return A.Key>B.Key;});
+		TArray<int32> Sorted;
+		Sorted.Reserve(Frozen.Indices.Num());
+		for(const TPair<float,int32>& F:Order) {Sorted.Append(&Frozen.Indices[F.Value*3],3);}
+		Last=Sorted;
+		LastEye=Eye;
+		Frozen.Indices=MoveTemp(Sorted);
+	}
+	/** A lightning path from A to B: a random walk refined by halves, so it is jagged at every size. */
+	static void Fork(TArray<FVector>& Path,FVector A,FVector B,float Rough,int32 Seed,int32 Levels,int32 Beat)
+	{
+		using namespace PowerArt;
+		Path.Reset();
+		Path.Add(A); Path.Add(B);
+		float Reach=float(FVector::Dist(A,B))*Rough;
+		for(int32 L=0;L<Levels;++L)
+		{
+			TArray<FVector> Next;
+			Next.Reserve(Path.Num()*2);
+			for(int32 I=0;I+1<Path.Num();++I)
+			{
+				const FVector D=(Path[I+1]-Path[I]).GetSafeNormal();
+				const FVector X=(D^FVector(.3,.2,.93)).GetSafeNormal(SMALL_NUMBER,FVector::RightVector),Y=D^X;
+				// The large bends stay between strokes; the small ones are new every time.
+				const int32 K=Seed*131+L*37+I*7+(L>1?Beat*53:0);
+				Next.Add(Path[I]);
+				Next.Add(FMath::Lerp(Path[I],Path[I+1],.38+.24*Rnd(K+3))+Plane(2.f*PI*Rnd(K),X,Y)*(Reach*(.35f+.65f*Rnd(K+1))));
+			}
+			Next.Add(Path.Last());
+			Path=MoveTemp(Next);
+			Reach*=.52f;
+		}
+	}
+	/** Draws a path as a thin white-hot channel in a coloured sheath. */
+	void Arc(const TArray<FVector>& Path,float Width,FLinearColor Tint,float Strength,float Taper=0.f) const
+	{
+		if(Path.Num()<2 || Strength<.004f) {return;}
+		const float Last=Path.Num()-1;
+		auto At=[&](float U) {const float X=U*Last; const int32 I=FMath::Clamp(FMath::FloorToInt(X),0,Path.Num()-2); return FMath::Lerp(Path[I],Path[I+1],double(X-I));};
+		Curve(Path.Num()-1,Width*4.5f,Tint,Strength*.30f,At,Taper);
+		Curve(Path.Num()-1,Width,FMath::Lerp(Tint,FLinearColor::White,.35f),Strength,At,Taper);
 	}
 	void Scatter(FVector At,float U,float Radius,int32 Count,FLinearColor Tint) const
 	{

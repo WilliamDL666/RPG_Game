@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -90,6 +91,14 @@ void AHeroCinema::Impact(const UObject* World, const FVector& At, float Power)
 	if (Pull > Cam->Smear) { Cam->Smear = FMath::Min(Pull, 0.045f); Cam->SmearAt = At; }
 }
 
+void AHeroCinema::Heat(const FVector& At, float Radius, float Strength)
+{
+	if (HeatFrame == GFrameCounter && HeatSize.Y >= Strength) { return; }
+	HeatAt = At;
+	HeatSize = FVector2D(Radius, Strength);
+	HeatFrame = GFrameCounter;
+}
+
 void AHeroCinema::Slow(float Speed, float Seconds, bool bReward)
 {
 	const AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetOwningPlayerController());
@@ -134,6 +143,15 @@ void AHeroCinema::Rehearse(const FMinimalViewInfo& View)
 			Speck->SetWorldScale3D(FVector(0.004f));
 			Speck->RegisterComponent();
 			Specks.Add(Speck);
+		}
+	}
+	if (!Stain && PCOwner && PCOwner->GetPawn() && Now - Opened < 2.0)
+	{
+		// The ground marks are decals: they only compile once they touch a floor.
+		if (UMaterialInterface* Mark = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HeroVerse/Cinema/M_Scorch.M_Scorch")))
+		{
+			Stain = UGameplayStatics::SpawnDecalAtLocation(this, Mark, FVector(160.f, 12.f, 12.f), PCOwner->GetPawn()->GetActorLocation(), FRotator(-90.f, 0.f, 0.f), 2.2f);
+			if (Stain) { Stain->SetFadeScreenSize(0.f); }
 		}
 	}
 	bRehearsing = Now - Opened < 2.4; // the curtain stays down for at least 2.5 s
@@ -319,6 +337,9 @@ void AHeroCinema::Grade(const FMinimalViewInfo& View)
 	Post.bOverride_LensFlareIntensity = Post.bOverride_LensFlareThreshold = true;
 	Post.LensFlareIntensity = 0.32f;
 	Post.LensFlareThreshold = 9.f;
+	// The iris closes slowly: a fireball may burn out the picture, but must not leave the street dark behind it.
+	Post.bOverride_AutoExposureSpeedUp = true;
+	Post.AutoExposureSpeedUp = 0.8f;
 	// Under the follow camera's own settings (time stop drains the colour there), so it goes in first.
 	AddCachedPPBlend(Post, 1.f - View.PostProcessBlendWeight);
 }
@@ -332,7 +353,8 @@ void AHeroCinema::Lens(float Real, const FMinimalViewInfo& View)
 		if (Shocks[i].Age >= Shocks[i].Life) { Shocks.RemoveAt(i); }
 	}
 	const bool bWarp = WarpFrame + 1 >= GFrameCounter && WarpFrame > 0;
-	if (!LensGlass || (Shocks.IsEmpty() && Smear < 0.002f && !bWarp && !bRehearsing)) { return; }
+	const bool bHeat = HeatFrame + 1 >= GFrameCounter && HeatFrame > 0;
+	if (!LensGlass || (Shocks.IsEmpty() && Smear < 0.002f && !bWarp && !bHeat && !bRehearsing)) { return; }
 	const FRotationMatrix Axes(View.Rotation);
 	const float Tan = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5f));
 	int32 W = 16, H = 9;
@@ -366,12 +388,19 @@ void AHeroCinema::Lens(float Real, const FMinimalViewInfo& View)
 			const float U = S.Age / S.Life;
 			const float Reach = 950.f * S.Power * (1.f - FMath::Square(1.f - U));
 			Value = FLinearColor(At.X, At.Y, FMath::Min(1.6f, Reach * 0.5f * Aspect / (Depth * Tan)),
-				FMath::Min(0.05f, 0.034f * S.Power) * FMath::Square(1.f - U) * FMath::Clamp(2200.f / Depth, 0.15f, 1.f));
+				FMath::Min(0.03f, 0.02f * S.Power) * FMath::Square(1.f - U) * FMath::Clamp(2200.f / Depth, 0.15f, 1.f));
 		}
 		LensGlass->SetVectorParameterValue(Names[i], Value);
 	}
 	FVector2D Centre(0.5f, 0.5f);
 	float Depth;
+	FLinearColor Haze(0.5f, 0.5f, 0.1f, 0.f);
+	if (bHeat && Project(HeatAt, Centre, Depth))
+	{
+		Haze = FLinearColor(Centre.X, Centre.Y, FMath::Min(0.7f, HeatSize.X * 0.5f * Aspect / (Depth * Tan)), 0.0009f * HeatSize.Y * FMath::Clamp(1500.f / Depth, 0.2f, 1.f));
+	}
+	LensGlass->SetVectorParameterValue(TEXT("Haze"), Haze);
+	Centre = FVector2D(0.5f, 0.5f);
 	if (!Project(SmearAt, Centre, Depth)) { Centre = FVector2D(0.5f, 0.5f); }
 	LensGlass->SetVectorParameterValue(TEXT("Blur"), FLinearColor(FMath::Clamp(Centre.X, -0.2, 1.2), FMath::Clamp(Centre.Y, -0.2, 1.2), Smear, Smear * 0.12f));
 	FPostProcessSettings Post;

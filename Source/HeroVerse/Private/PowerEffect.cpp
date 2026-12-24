@@ -12,11 +12,12 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Animation/AnimSequence.h"
 #include "HeroVisuals.h"
+#include "CityClock.h"
 #include "UObject/ConstructorHelpers.h"
 
 void FPowerGeometry::Reset()
 {
-	Vertices.Reset(); Indices.Reset(); UV.Reset(); Colors.Reset(); Normals.Reset();
+	Vertices.Reset(); Indices.Reset(); UV.Reset(); Turn.Reset(); Extra.Reset(); Colors.Reset(); Normals.Reset();
 }
 
 void FPowerGeometry::Flush(UProceduralMeshComponent* Mesh,int32 Section)
@@ -32,10 +33,10 @@ void FPowerGeometry::Flush(UProceduralMeshComponent* Mesh,int32 Section)
 	if(Prev && Prev->ProcVertexBuffer.Num()==Vertices.Num() && Prev->ProcIndexBuffer.Num()==Indices.Num()
 		&& !FMemory::Memcmp(Prev->ProcIndexBuffer.GetData(),Indices.GetData(),Indices.Num()*sizeof(int32)))
 	{
-		Mesh->UpdateMeshSection(Section,Vertices,Normals,UV,Colors,{});
+		Mesh->UpdateMeshSection(Section,Vertices,Normals,UV,Turn,Extra,{},Colors,{});
 		return;
 	}
-	Mesh->CreateMeshSection(Section,Vertices,Indices,Normals,UV,Colors,{},false);
+	Mesh->CreateMeshSection(Section,Vertices,Indices,Normals,UV,Turn,Extra,{},Colors,{},false);
 }
 
 APowerEffect::APowerEffect()
@@ -52,9 +53,9 @@ APowerEffect::APowerEffect()
 
 TArray<UMaterialInterface*> APowerEffect::Materials()
 {
-	// In the order of the mesh sections: lines, dust, streams, fire, solid pieces; then the shells.
+	// In the order of the mesh sections: ice, lines, dust, streams, fire, rock; then the shells.
 	TArray<UMaterialInterface*> All;
-	for(const TCHAR* Path:{TEXT("/Game/HeroVerse/Cinema/M_Strand.M_Strand"),TEXT("/Game/Characters/Vanguard/Effects/M_Dust.M_Dust"),
+	for(const TCHAR* Path:{TEXT("/Game/HeroVerse/Cinema/M_Ice.M_Ice"),TEXT("/Game/HeroVerse/Cinema/M_Strand.M_Strand"),TEXT("/Game/Characters/Vanguard/Effects/M_Dust.M_Dust"),
 		TEXT("/Game/HeroVerse/Cinema/M_Current.M_Current"),TEXT("/Game/HeroVerse/Cinema/M_Blaze.M_Blaze"),TEXT("/Game/HeroVerse/Cinema/M_Shard.M_Shard"),
 		TEXT("/Game/HeroVerse/Cinema/M_Lava.M_Lava"),TEXT("/Game/HeroVerse/Cinema/M_Shield.M_Shield"),TEXT("/Game/HeroVerse/Cinema/M_Scorch.M_Scorch"),
 		TEXT("/Game/HeroVerse/Cinema/M_Lens.M_Lens")})
@@ -70,18 +71,50 @@ void APowerEffect::Struck(const FVector& From)
 	StruckDir=(From-(Source.IsValid()?Source->GetActorLocation():GetActorLocation())).GetSafeNormal(SMALL_NUMBER,FVector::UpVector);
 }
 
+void APowerEffect::LightSmoke()
+{
+	if(!FireLook) {return;}
+	FVector Toward;
+	FLinearColor Shine,Air;
+	const ACityClock* Clock=ACityClock::Get(GetWorld());
+	if(Clock && Clock->GetSun(Toward,Shine,Air))
+	{
+		if(!bLit)
+		{
+			// In the shade of a tower the smoke only sees the sky.
+			bLit=true;
+			FHitResult Wall;
+			const FVector From=GetActorLocation()+FVector(0,0,180);
+			const bool bShade=GetWorld()->LineTraceSingleByChannel(Wall,From,From+Toward*60000.,ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(SmokeSun),false,Source.Get()));
+			FireLook->SetVectorParameterValue(TEXT("SunDir"),FLinearColor(Toward));
+			FireLook->SetVectorParameterValue(TEXT("SunCol"),bShade?Shine*.06f:Shine);
+			FireLook->SetVectorParameterValue(TEXT("SkyCol"),Air);
+		}
+	}
+	if(Light)
+	{
+		const FVector At=Light->GetComponentLocation();
+		FireLook->SetVectorParameterValue(TEXT("LampAt"),FLinearColor(At.X,At.Y,At.Z,Light->AttenuationRadius));
+		FireLook->SetVectorParameterValue(TEXT("LampCol"),Light->GetLightColor()*(LampPower*1.1f));
+	}
+}
+
 void APowerEffect::BuildFire(const FPowerCanvas& C)
 {
+	if(Sprites.IsEmpty()) {return;}
+	LightSmoke();
 	Sprites.Sort([](const FPowerSprite& A,const FPowerSprite& B) {return A.Depth>B.Depth;});
 	for(const FPowerSprite& S:Sprites)
 	{
 		const FVector X=PowerArt::Plane(S.Angle,C.Right,C.Up)*S.Radius,Y=PowerArt::Plane(S.Angle+HALF_PI,C.Right,C.Up)*S.Radius;
-		const FColor Data=FPowerCanvas::Color(FLinearColor(S.Heat,S.Density,S.Dust),S.Frame);
+		const FColor Data=FPowerCanvas::Color(FLinearColor(S.Heat,S.Density,S.Dust),1.f);
 		C.Quad(Fire,S.At-X-Y,S.At+X-Y,S.At+X+Y,S.At-X+Y,Data,Data);
 		for(int32 I=0;I<4;++I)
 		{
 			FVector2D& At=Fire.UV[Fire.UV.Num()-4+I];
-			At.X=S.Hue+(S.bFlip?1.-At.X:At.X)*.996+.002;
+			At.X=10*int32(S.Book)+S.Hue+(S.bFlip?1.-At.X:At.X)*.996+.002;
+			Fire.Turn.Add(FVector2D(FMath::Cos(S.Angle),FMath::Sin(S.Angle)));
+			Fire.Extra.Add(FVector2D(S.bFlip?-1.:1.,S.Frame));
 		}
 	}
 }
@@ -108,7 +141,8 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 {
 	FadeTime=FMath::Min(.24f,Lifetime*.36f);
 	const TArray<UMaterialInterface*> Mats=Materials();
-	for(int32 I=0;I<5;++I) {Surface->SetMaterial(I,Mats[I]);}
+	for(int32 I=0;I<6;++I) {Surface->SetMaterial(I,Mats[I]);}
+	if(Mats[4]) {FireLook=UMaterialInstanceDynamic::Create(Mats[4],this); Surface->SetMaterial(4,FireLook);}
 	if(Mode==EPowerEffect::Gravity || Mode==EPowerEffect::Meteor || Mode==EPowerEffect::Aegis)
 	{
 		Core=NewObject<UStaticMeshComponent>(this);
@@ -117,8 +151,8 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 		Core->SetCanEverAffectNavigation(false);
 		Core->SetCastShadow(false);
 		Core->SetStaticMesh(HeroVisuals::Sphere());
-		if(Mode==EPowerEffect::Aegis) {CoreLook=UMaterialInstanceDynamic::Create(Mats[6],this);}
-		Core->SetMaterial(0,CoreLook ? CoreLook.Get() : Mode==EPowerEffect::Meteor ? Mats[5]
+		if(Mode==EPowerEffect::Aegis) {CoreLook=UMaterialInstanceDynamic::Create(Mats[7],this);}
+		Core->SetMaterial(0,CoreLook ? CoreLook.Get() : Mode==EPowerEffect::Meteor ? Mats[6]
 			: LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Vanguard/Effects/M_Singularity.M_Singularity")));
 		Core->SetRelativeScale3D(FVector(.001));
 		Core->RegisterComponent();
@@ -147,7 +181,7 @@ void APowerEffect::Glow(const FVector& At,FLinearColor Color,float Power,float R
 	{
 		Light=NewObject<UPointLightComponent>(this);
 		Light->SetupAttachment(Surface);
-		Light->SetCastShadows(false);
+		Light->SetCastShadows(bShadows);
 		Light->bUseInverseSquaredFalloff=false;
 		Light->LightFalloffExponent=2.f;
 		Light->RegisterComponent();
@@ -155,7 +189,19 @@ void APowerEffect::Glow(const FVector& At,FLinearColor Color,float Power,float R
 	Light->SetWorldLocation(At);
 	Light->SetLightColor(Color);
 	Light->SetAttenuationRadius(Radius);
-	Light->SetIntensity(Power*PowerArt::Ease((Lifetime-Age)/FadeTime));
+	LampPower=Power*PowerArt::Ease((Lifetime-Age)/FadeTime);
+	// The eye opens up as the sun goes down; the same lamp would flood a street at night.
+	static uint64 Checked=0;
+	static float Dim=1.f;
+	if(Checked!=GFrameCounter)
+	{
+		Checked=GFrameCounter;
+		FVector Toward;
+		FLinearColor Shine,Air;
+		const ACityClock* Clock=ACityClock::Get(GetWorld());
+		Dim=Clock && Clock->GetSun(Toward,Shine,Air) ? FMath::Clamp(.28f+.4f*Shine.GetLuminance(),.28f,1.f) : 1.f;
+	}
+	Light->SetIntensity(Power*Dim*PowerArt::Ease((Lifetime-Age)/FadeTime));
 }
 
 void APowerEffect::Tick(float Dt)
@@ -172,9 +218,9 @@ void APowerEffect::Tick(float Dt)
 	const APlayerCameraManager* Cam=UGameplayStatics::GetPlayerCameraManager(this,0);
 	if(!Cam) {return;}
 	const FRotationMatrix Basis(Cam->GetCameraRotation());
-	Lines.Reset(); Particles.Reset(); Gas.Reset(); Fire.Reset(); Solid.Reset(); Sprites.Reset();
+	Lines.Reset(); Particles.Reset(); Gas.Reset(); Fire.Reset(); Solid.Reset(); Frozen.Reset(); Sprites.Reset();
 	FPowerCanvas C{Lines,Particles,Gas,GetActorLocation(),Cam->GetCameraLocation(),Basis.GetUnitAxis(EAxis::Y),
-		Basis.GetUnitAxis(EAxis::Z),PowerArt::Ease((Lifetime-Age)/FadeTime),Age,Sprites,Solid};
+		Basis.GetUnitAxis(EAxis::Z),PowerArt::Ease((Lifetime-Age)/FadeTime),Age,Sprites,Solid,Frozen};
 	if(Mode<=EPowerEffect::Contact) {DrawWeb(C);}
 	else if(Mode<=EPowerEffect::Gravity) {DrawEnergy(C);}
 	else if(Mode<=EPowerEffect::Landing) {DrawForms(C);}
@@ -182,13 +228,16 @@ void APowerEffect::Tick(float Dt)
 	else if(Mode<=EPowerEffect::Implode) {DrawStrike(C);}
 	else if(Mode==EPowerEffect::Blast) {DrawBlast(C);}
 	else if(Mode==EPowerEffect::Sparks) {DrawSparks(C);}
+	else if(Mode==EPowerEffect::Billow) {DrawBillow(C);}
 	else {DrawArcana(C);}
 	BuildFire(C);
-	Lines.Flush(Surface,0);
-	Particles.Flush(Surface,1);
-	Gas.Flush(Surface,2);
-	Fire.Flush(Surface,3);
-	Solid.Flush(Surface,4);
+	C.SortIce(IceOrder,IceEye);
+	Frozen.Flush(Surface,0);
+	Lines.Flush(Surface,1);
+	Particles.Flush(Surface,2);
+	Gas.Flush(Surface,3);
+	Fire.Flush(Surface,4);
+	Solid.Flush(Surface,5);
 }
 
 void APowerEffect::DrawWeb(FPowerCanvas& C)
