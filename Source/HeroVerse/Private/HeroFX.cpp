@@ -3,10 +3,9 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraSystem.h"
 #include "ProceduralMeshComponent.h"
 #include "HeroSettings.h"
+#include "PowerEffect.h"
 #include "Sound/SoundWave.h"
 
 namespace
@@ -32,22 +31,14 @@ AHeroFX::AHeroFX()
 
 void AHeroFX::Sparks(UWorld* World, FVector At, ESpark Type, float Scale, FVector Dir)
 {
-	static const TCHAR* Names[] = { TEXT("NS_DirectionalBurst"), TEXT("NS_RadialBurst"), TEXT("NS_SimpleExplosion") };
 	if (!World) { return; }
-	if (auto* System = VanguardAsset<UNiagaraSystem>(Names[int32(Type)]))
-	{
-		auto* Particles = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World,System,At,Dir.Rotation(),FVector(Scale),true,true,ENCPoolMethod::AutoRelease);
-		(void)Particles;
-	}
+	if (Type == ESpark::Explosion) { APowerEffect::Blast(World, At, FMath::Clamp(130.f * Scale, 60.f, 420.f), EBlastHue::Fire, false); }
+	else { APowerEffect::Shower(World, At, Dir, Type == ESpark::Vent ? Scale * .6f : Scale); }
 }
 
 TArray<UObject*> AHeroFX::Warm(UWorld* World, const FVector& Hidden)
 {
 	TArray<UObject*> Kept;
-	for (const TCHAR* Name : { TEXT("NS_DirectionalBurst"), TEXT("NS_RadialBurst"), TEXT("NS_SimpleExplosion") })
-	{
-		Kept.Add(VanguardAsset<UNiagaraSystem>(Name));
-	}
 	for (const TCHAR* Name : { TEXT("S_Hatch"), TEXT("S_Fold"), TEXT("S_Drop"), TEXT("S_Cast"), TEXT("S_Well"),
 		TEXT("S_Swipe"), TEXT("S_Strike"), TEXT("S_Break"), TEXT("S_Fling"), TEXT("S_Rupture") })
 	{
@@ -58,11 +49,9 @@ TArray<UObject*> AHeroFX::Warm(UWorld* World, const FVector& Hidden)
 	{
 		Kept.Add(LoadObject<UObject>(nullptr, Path));
 	}
+	for (UMaterialInterface* Look : APowerEffect::Materials()) { Kept.Add(Look); }
 	Kept.Remove(nullptr);
-	for (const ESpark Type : { ESpark::Vent, ESpark::Burst, ESpark::Explosion })
-	{
-		Sparks(World, Hidden, Type, 0.05f);
-	}
+	APowerEffect::Blast(World, Hidden, 100.f);
 	return Kept;
 }
 

@@ -341,8 +341,6 @@ protected:
 
 	/** Camera kick: adds to a shake that decays over a few tenths of a second. */
 	void AddCameraShake(float Strength);
-	float ShakeAmount = 0.f;
-	FVector BaseSocketOffset = FVector::ZeroVector;
 
 	/**
 	 * Constructor-only: swap the mannequin for an imported hero model made by Scripts/import_hero.py

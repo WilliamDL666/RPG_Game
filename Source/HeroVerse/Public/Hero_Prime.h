@@ -43,6 +43,7 @@ public:
 	virtual FString GetTraversalHint() const override;
 	void ReleasePowers();
 	virtual void PlayTransformIn(int32 FromForm) override;
+	virtual float ReceiveHit(const FCombatHit& Hit, AActor* Source) override;
 	virtual FString GetStatusText() const override;
 
 	/** Seconds the world stays frozen. */

@@ -1,4 +1,5 @@
 #include "HeroPlayerController.h"
+#include "HeroCinema.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -295,7 +296,8 @@ void AHeroPlayerController::EndRide(bool bEjected)
 		P->Abilities[AHero_Prime::MechArmor].LastUsedTime = GetWorld()->GetTimeSeconds();
 		P->LaunchCharacter(FVector(0,0,920)+M->GetActorForwardVector()*470,true,true);
 		AHeroFX::SpawnShockwave(GetWorld(),M->GetActorLocation(),850,FLinearColor(1,.38,.1),.6f);
-		AHeroFX::Sparks(GetWorld(),M->GetActorLocation(),ESpark::Explosion,3.f);
+		APowerEffect::Blast(GetWorld(), M->GetActorLocation(), 390.f);
+		AHeroCinema::Impact(this, M->GetActorLocation(), 1.f);
 		Phase = EBoardPhase::Absent;
 		M->Destroy();
 		Machine.Reset();

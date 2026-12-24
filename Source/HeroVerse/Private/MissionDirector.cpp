@@ -1,4 +1,6 @@
 #include "MissionDirector.h"
+#include "HeroCinema.h"
+#include "PowerEffect.h"
 
 #include "CityInfo.h"
 #include "CivilianCharacter.h"
@@ -143,7 +145,8 @@ void AApexCourier::Tick(float DeltaSeconds)
 void AApexCourier::OnDied(AActor* Killer)
 {
 	const FVector Here = GetActorLocation();
-	AHeroFX::Sparks(GetWorld(), Here, ESpark::Explosion, 2.2f);
+		APowerEffect::Blast(GetWorld(), Here, 286.f);
+		AHeroCinema::Impact(this, Here, 1.f);
 	AHeroFX::SpawnShockwave(GetWorld(), Here, 700.f, FLinearColor(1.f, 0.35f, 0.08f), 0.5f);
 	AHeroFX::Sound(GetWorld(), Here, EHeroCue::Rupture, 0.8f);
 	SetActorHiddenInGame(true);
@@ -336,7 +339,8 @@ void AMissionDirector::Begin()
 		{
 			Boss->Hunt();
 			AHeroFX::SpawnShockwave(GetWorld(), Site, 1400.f, FLinearColor(1.f, 0.15f, 0.05f), 0.8f);
-			AHeroFX::Sparks(GetWorld(), Site, ESpark::Explosion, 2.f);
+		APowerEffect::Blast(GetWorld(), Site, 260.f);
+		AHeroCinema::Impact(this, Site, 1.f);
 			AHeroFX::Sound(GetWorld(), Site, EHeroCue::Rupture, 0.55f);
 		}
 		break;

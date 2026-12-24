@@ -1,4 +1,5 @@
 #include "Hero_Brute.h"
+#include "HeroCinema.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -167,7 +168,8 @@ void AHero_Brute::PlayTransformIn(int32 FromForm)
 	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	HitArea(Feet, 450.f, 10.f, 900.f, 400.f, 0.8f);
 	AddCameraShake(14.f);
-	SetInvulnerable(0.7f);
+	SetInvulnerable(1.2f);
+	if (AHeroCinema* Cam = AHeroCinema::Get(this)) { Cam->Shoot(EHeroShot::Rise, this, 1.5f, 0.45f); }
 }
 
 void AHero_Brute::Tick(float DeltaSeconds)

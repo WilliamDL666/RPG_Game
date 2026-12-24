@@ -1,4 +1,5 @@
 #include "HeroCharacter.h"
+#include "HeroCinema.h"
 
 #include "TimeStop.h"
 #include "HeroFX.h"
@@ -159,7 +160,13 @@ void AHeroCharacter::SetUIArt(const FString& Hero, const TArray<FString>& IconNa
 
 void AHeroCharacter::AddCameraShake(float Strength)
 {
-	ShakeAmount = FMath::Min(ShakeAmount + Strength, 18.f);
+	if (!IsPlayerControlled()) { return; }
+	if (AHeroCinema* Cam = AHeroCinema::Get(this))
+	{
+		// Repeated small knocks hold the shake up instead of piling on.
+		const float Want = 0.12f + FMath::Min(Strength, 18.f) * 0.034f;
+		Cam->AddTrauma(FMath::Max(Want - Cam->GetTrauma(), Want * 0.15f));
+	}
 }
 
 bool AHeroCharacter::UseImportedModel(const FString& Hero)
@@ -191,7 +198,6 @@ void AHeroCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	Energy = bRageResource ? 0.f : MaxEnergy;
-	BaseSocketOffset = CameraBoom->SocketOffset;
 	if (UFluidMesh* Body = Cast<UFluidMesh>(GetMesh()); Body && Body->AnimClass) { Body->GiveLegs(); }
 	MeshBaseLocation = GetMesh()->GetRelativeLocation();
 	MeshBaseRotation = GetMesh()->GetRelativeRotation();
@@ -275,18 +281,6 @@ void AHeroCharacter::Tick(float DeltaSeconds)
 	}
 
 	UpdateBodyLanguage(DeltaSeconds);
-
-	// Camera shake: jitter the boom's socket and let it settle.
-	if (ShakeAmount > 0.05f)
-	{
-		CameraBoom->SocketOffset = BaseSocketOffset + FVector(0.f, FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * ShakeAmount;
-		ShakeAmount = FMath::Max(0.f, ShakeAmount - DeltaSeconds * 45.f);
-	}
-	else if (ShakeAmount > 0.f)
-	{
-		ShakeAmount = 0.f;
-		CameraBoom->SocketOffset = BaseSocketOffset;
-	}
 }
 
 void AHeroCharacter::UpdateBodyLanguage(float DeltaSeconds)
@@ -453,10 +447,7 @@ void AHeroCharacter::TryPerfectDodgeSlowMo()
 	{
 		if (It->GetState() == EEnemyState::WindUp && It->GetWindUpAlpha() > 0.4f && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 2500.f)
 		{
-			UWorld* World = GetWorld();
-			UGameplayStatics::SetGlobalTimeDilation(World, 0.3f);
-			FTimerHandle Handle;
-			World->GetTimerManager().SetTimer(Handle, [World]() { UGameplayStatics::SetGlobalTimeDilation(World, 1.f); }, 0.15f, false);
+			if (AHeroCinema* Cam = AHeroCinema::Get(this)) { Cam->Slow(0.3f, 0.55f, true); }
 			return;
 		}
 	}

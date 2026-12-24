@@ -1,4 +1,6 @@
 #include "PowerCanvas.h"
+#include "GroundScar.h"
+#include "HeroCinema.h"
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -48,11 +50,11 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 		const FVector Tip=FMath::Lerp(Hand,EndPoint,Ease(T/.054f));
 		const FVector Fwd=(Tip-Hand).GetSafeNormal(),Y=(Up^Fwd).GetSafeNormal(SMALL_NUMBER,C.Right),Z=Fwd^Y;
 		const float Amp=.88f+.11f*FMath::Sin(T*111);
-		C.Flow(30,31.f,Azure,.69f*Amp,[&](float U){return FMath::Lerp(Hand,Tip,U);},.02f);
+		C.Flow(30,58.f,Azure,.8f*Amp,[&](float U){return FMath::Lerp(Hand,Tip,U);},.02f);
 		C.Flare(Hand,72.f,Ice,.91f);
-		C.Thread(Hand,Tip,17.f,Azure,.23f*Amp);
-		C.Thread(Hand,Tip,6.2f,Ice,Amp);
-		C.Thread(Hand,Tip,2.7f,FLinearColor::White,.95f);
+		C.Thread(Hand,Tip,34.f,Azure,.5f*Amp);
+		C.Thread(Hand,Tip,15.f,Ice,Amp);
+		C.Thread(Hand,Tip,6.f,FLinearColor::White,.95f);
 		for(int32 I=0;I<3;I++)
 		{
 			C.Curve(90,2.8f,I?Azure:Ice,.84f,[&](float U)
@@ -61,13 +63,22 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 			});
 		}
 		C.Glint(Hand,38.f,Ice,Amp);
+		C.Streak(Hand,300.f,Azure,.8f*Amp);
 		if(Scale>0.f)
 		{
 			C.Flare(Tip-Fwd*18,113.f,Azure,.84f);
 			C.Flare(Tip-Fwd*23,158.f,Ice,.94f,.25f);
 			C.Glint(Tip,48.f,Ice,Amp);
-			C.Scatter(EndPoint,T/.47f,256,62,Gold);
-			Glow(Tip-Fwd*46,Azure,4.2f,370.f);
+			C.Embers(EndPoint,44,1250.f,T,Sun,-Fwd*1.1f,EndPoint.Z-400.f,5,.7f);
+			C.Streak(Tip-Fwd*20,560.f,Azure,Amp);
+			if(!bMarked)
+			{
+				bMarked=true;
+				Blast(GetWorld(),EndPoint-Fwd*24,120.f,EBlastHue::Blue,false);
+				AGroundScar::Leave(GetWorld(),EndPoint,120.f,9.f,FLinearColor(.15f,.55f,1.f),false,-Fwd);
+				AHeroCinema::Impact(this,EndPoint,.6f);
+			}
+			Glow(Tip-Fwd*46,Azure,12.f,560.f);
 		}
 		else {Glow(Hand,Azure,3.6f,240.f);}
 		return;
@@ -76,8 +87,23 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 	{
 		const float Wave=1.f-FMath::Square(1.f-Clamp01(T/.52f));
 		const float Force=1.f-Ease((T-.26f)/.39f);
-		const float D=Wave*650.f;
+		const float D=Wave*650.f*Scale;
 		const FVector At=P+Up*6;
+		if(!bMarked)
+		{
+			bMarked=true;
+			AGroundScar::Leave(GetWorld(),P+Up*20,430.f*Scale,10.f,FLinearColor(.05f,1.f,.7f));
+			AHeroCinema::Impact(this,P+Up*50,1.15f*Scale);
+		}
+		C.Flare(P+Up*70,360.f*Scale,Aqua,.7f*(1.f-Ease(T/.16f)));
+		C.Streak(P+Up*70,1300.f*Scale,Aqua,1.f-Ease(T/.3f));
+		C.Embers(At+Up*30,48,1500.f*Scale,T,FLinearColor(.45f,1.f,.85f),Up*.5f,P.Z+3.f,3,.95f);
+		for(int32 I=0;I<20;I++)
+		{
+			// A wall of street dust rides just behind the wave.
+			const float V=Clamp01(T/(.85f+.2f*Rnd(I)));
+			C.Blaze(At+Circle(I*.31416f+.12f*Rnd(I))*(D*(.86f+.2f*Rnd(I+3)))+Up*((36.f+110.f*V)*Scale),(75.f+165.f*V)*Scale,.36f+.6f*V,0.f,.72f*(1.f-Ease(V)),.8f,I*1.7f,0,I&1);
+		}
 		for(int32 I=0;I<21;I++)
 		{
 			const float A=2.f*PI*I/21.f;
@@ -102,18 +128,16 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 			C.Flow(16,23.f,Aqua,Force*.46f,[&](float U){
 				return At+Circle(A+U*.475f)*(D*(.99f+.026f*FMath::Sin(7*U+I)))+Up*(15.f+20.f*U);
 			});
-			const float V=Clamp01(T/.94f);
-			C.Fog(At+F*(D*(.66f+.32f*Rnd(I))+V*55.f)+Up*(20.f+V*51.f),67.f+V*124.f,Dust,.76f*(1.f-V),.13f*FMath::Sin(A),.64f);
 		}
 		for(int32 I=1;I<=92;++I)
 		{
 			const float U=Clamp01((T-Rnd(I)*.13f)/(.57f+.41f*Rnd(3*I)));
 			if(U<=0.f || U>=1.f) {continue;}
-			const FVector Q=At+Circle(2.4f*I)*((150.f+370.f*Rnd(I))*Wave+149.f*U)+Up*(U*(1.f-U)*(120.f+630.f*Rnd(I+32)));
-			if(I%3) {C.Chip(Q,4.f+9.f*Rnd(I+6),I+U*8,Rock,.94f);}
+			const FVector Q=At+Circle(2.4f*I)*(((150.f+370.f*Rnd(I))*Wave+149.f*U)*Scale)+Up*(U*(1.f-U)*(120.f+630.f*Rnd(I+32))*Scale);
+			if(I%3) {C.Chip(Q,(4.f+12.f*Rnd(I+6))*(.4f+.6f*Scale),I+U*8,Rock,.94f);}
 			else {C.Thread(Q,Q-Up*(9.f+29.f*Rnd(I)),3.1f,Ice,.74f*(1.f-U),.84f);}
 		}
-		Glow(At+Up*128,Aqua,2.1f*Force,640.f);
+		Glow(At+Up*128,Aqua,3.4f*Force,1000.f*Scale);
 		return;
 	}
 
@@ -167,7 +191,15 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 			else {C.Thread(M,M+(Stream(Q+.023f)-Stream(Q)),2.6f*Lens,Lilac,.83f,.88f);}
 		}
 	}
-	Glow(P,Violet,5.1f*Birth,615.f);
+	// Light itself is dragged round it.
+	if(AHeroCinema* Lens2=AHeroCinema::Get(this)) {Lens2->Warp(P,R*1.9f,-.03f*S*Lens);}
+	for(int32 I=0;I<9;++I)
+	{
+		const float V=1.f-FMath::Frac(T*.55f+Rnd(I));
+		C.Blaze(P+Plane(I*.698f+T*2.4f-V*2.6f,A,B)*(R*(1.2f+3.4f*V))+Up*(40.f*Lens*(Rnd(I)-.5f)),(45.f+80.f*V)*Lens,.2f+.35f*V,.55f*(1.f-V),.42f*FMath::Sin(PI*V)*Birth,.05f,I+T*2.f,2,I&1);
+	}
+	C.Streak(P,R*7.f,Violet,.5f*Birth*Lens);
+	Glow(P,Violet,12.f*Birth,900.f);
 }
 
 void APowerEffect::DrawMotion(FPowerCanvas& C)
@@ -245,6 +277,7 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 	const float T=C.T;
 	if(Mode==EPowerEffect::Clock)
 	{
+		if(!bMarked) { bMarked=true; AHeroCinema::Impact(this,P+Up*30,1.6f); }
 		const FVector X=(Up^Direction).GetSafeNormal(SMALL_NUMBER,C.Right);
 		const FVector Y=Direction^X;
 		const FVector At=P+Direction*482+Y*98;
@@ -299,6 +332,14 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 	}
 	if(Mode==EPowerEffect::Blink)
 	{
+		if(!bMarked) { bMarked=true; AHeroCinema::Impact(this,P,.4f); AHeroCinema::Impact(this,EndPoint,.4f); }
+		for(int32 I=0;I<9;I++)
+		{
+			// The body left behind comes apart as violet smoke; more gathers where it arrives.
+			const bool bNew=I>4;
+			C.Blaze((bNew?EndPoint:P)+Circle(I*2.4f)*(26.f+(bNew?50.f*(1.f-Ease(T/.3f)):90.f*T))+Up*((I%5)*38.f-76.f+60.f*T),(62.f+90.f*T)*(bNew?.8f:1.f),.2f+T*.75f,.3f*(1.f-Ease(T/.3f)),.55f*(1.f-Ease(T/.6f)),.05f,I*1.9f,2,I&1);
+		}
+		C.Embers(EndPoint,30,620.f,T,Lilac,FVector::ZeroVector,EndPoint.Z-92.f,9,.6f);
 		for(int32 I=0;I<EchoMats.Num();I++)
 		{
 			const float Opacity=(.59f+.193f*I)*(1.f-Ease((T-.05f-I*.086f)/.37f));
@@ -356,7 +397,20 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 				return P+Circle(A)*((74.f+Lift*112.f)*(.65f+.38f*U))+Up*((1.f-U)*Height);
 			});
 		}
-		Glow(P+Up*(.55f*Height),Gold,4.1f,570.f);
+		for(int32 I=0;I<14;I++)
+		{
+			const float V=FMath::Frac(T*1.5f+Rnd(I));
+			C.Blaze(P+Circle(I*2.4f+T*3.f)*((60.f+120.f*Lift)*(.6f+.5f*V))+Up*(V*Height*.9f),(70.f+90.f*V)*(.7f+Lift),.06f+.42f*V,.9f*(1.f-V),.5f*FMath::Sin(PI*V),.15f,I*1.7f+T,0,I&1);
+		}
+		C.Embers(P+Up*60,50,1100.f,FMath::Fmod(T,.6f),Gold,Up*1.1f,P.Z+3.f,FMath::FloorToInt(T/.6f),.75f);
+		C.Streak(P+Up*(.5f*Height),900.f,Gold,.7f*(1.f-Ease(T/.5f)));
+		if(!bMarked)
+		{
+			bMarked=true;
+			AGroundScar::Leave(GetWorld(),P+Up*20,Scale<0.f?210.f:380.f,12.f,FLinearColor(1.f,.36f,.05f));
+			AHeroCinema::Impact(this,P+Up*90,Scale<0.f?.6f:1.2f);
+		}
+		Glow(P+Up*(.55f*Height),Gold,12.f,900.f);
 		return;
 	}
 	// The same landing transform drives the controller's descent and the marks.
@@ -407,7 +461,18 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 			const float V=Clamp01(-Remaining/(.53f+.37f*Rnd(I)));
 			if(V>0.f && V<1.f) {C.Chip(At+Up*(V*(1-V)*487.f),7.f+12.f*Rnd(6*I),T*6.f+I,Rock,.86f*(1-V));}
 		}
-		if(Remaining<=-.08f) {Glow(P+Up*151,Gold,2.9f*(1-U),650.f);}
+		if(!bMarked && Remaining<=.02f)
+		{
+			bMarked=true;
+			AGroundScar::Leave(GetWorld(),P+Up*20,460.f,14.f,FLinearColor(1.f,.4f,.08f));
+			AHeroCinema::Impact(this,P+Up*50,1.4f);
+		}
+		for(int32 I=0;I<16;I++)
+		{
+			const float V=Clamp01(U*(.9f+.4f*Rnd(I)));
+			C.Blaze(P+Circle(I*.3927f)*(130.f+620.f*FMath::Sqrt(V))+Up*(50.f+90.f*V),130.f+230.f*V,.36f+.6f*V,0.f,.75f*(1.f-Ease(V)),.85f,I*1.7f,0,I&1);
+		}
+		if(Remaining<=-.08f) {Glow(P+Up*151,Gold,6.f*(1-U),900.f);}
 	}
 }
 void APowerEffect::Echoes(UAnimSequence* Pose)

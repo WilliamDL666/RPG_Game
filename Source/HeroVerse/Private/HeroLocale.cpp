@@ -33,6 +33,7 @@ namespace
 		{ TEXT("Effects volume"), TEXT("音效音量") },
 		{ TEXT("Mouse speed"), TEXT("鼠标灵敏度") },
 		{ TEXT("Invert look"), TEXT("反转视角") },
+		{ TEXT("Cinematic camera"), TEXT("电影镜头") },
 		{ TEXT("Weather"), TEXT("天气") },
 		{ TEXT("Language"), TEXT("语言") },
 		{ TEXT("Key bindings"), TEXT("按键设置") },

@@ -174,6 +174,12 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 - **昼夜**：`ACityClock` 控制太阳、月光、天光、雾、曝光和路灯，一整天约 24 分钟；按 **N** 快进到下一个时段（早晨 / 下午 / 黄昏 / 夜晚）。
 - **敌人残骸**：APEX 机器人死亡后核心过载并炸成 11 块物理残骸（`ARobotWreck`）。重建：`HV_STYLE=apex HV_CHUNKS=1` 运行 `blender_build_hero_armor.py`，再运行 `import_apex_wreck.py`。
 - **夜间窗灯**：`Scripts/add_city_windows.py`（编辑器 Python 命令脚本）给本地城市包的 `M_Main01` 加上随机亮灯的房间，由 `/Game/City/MPC_City` 的 `Night` 参数控制。城市包不在仓库里，换电脑后需要重跑一次。
+- **电影镜头与特效**：
+  - `AHeroCinema`（玩家的 CameraManager）负责特写镜头 `Shoot`、慢动作 `Slow`、镜头震动 `AddTrauma`、冲击波折射和径向模糊 `Impact`，以及调色、景深和补光。两次特写至少隔 5 秒；暂停菜单的“电影镜头”可关闭特写和慢动作。
+  - 爆炸火焰来自 Blender Mantaflow 流体模拟：`Scripts/blender_sim_blast.py` 模拟并渲染，`Scripts/pack_blast.py` 打包成 `SourceArt/FX/T_Blast.png`（8×8 帧，R 火焰、G 主光、B 环境光、A 不透明度）。代码里调用 `APowerEffect::Blast`；火花用 `APowerEffect::Shower`；地面焦痕和裂纹用 `AGroundScar::Leave`。
+  - 特效材质由 `Scripts/build_cinema.py` 生成到 `Content/HeroVerse/Cinema`，运行 `.\Scripts\build_cinema.ps1` 重建。`M_Lens` 用 `SceneTextureLookup` 直接采样，必须自己乘 `View.OneOverPreExposure`，否则每次冲击都会闪白。
+  - 开场黑幕后 `AHeroCinema::Rehearse` 会把每种特效材质画一遍，新增材质要加进 `APowerEffect::Materials()`。
+- **编译**：`.\Scripts\test\build.ps1` 编译编辑器目标，只显示错误和结果。
 - **预加载**：`AHeroFX::Warm` 在开局载入并持有所有按名字调用的特效和音效，避免第一次爆炸时卡顿。新增这类资源时要加进列表。
 - **帧率**：`HvPerf <标签> [帧数]` 把平均、最慢 5%、最差帧和 GPU 耗时写进日志。
 - **测试命令**：`HvTime <小时>`（负数等于按 N）、`HvAct kill | wall | climb | swing | unswing`。

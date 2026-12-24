@@ -1,4 +1,5 @@
 #include "Hero_Prime.h"
+#include "HeroCinema.h"
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
@@ -190,6 +191,7 @@ void AHero_Prime::Landed(const FHitResult& Hit)
 		GetCharacterMovement()->StopMovementImmediately();
 	}
 	AddCameraShake(FMath::Min(14.f,Fall*.006f));
+	if (Fall>1900.f && Run<=280.f) { if (AHeroCinema* Cam=AHeroCinema::Get(this)) { Cam->Shoot(EHeroShot::Rise,this,1.15f,.4f); } }
 	APowerEffect::Play(EPowerEffect::Quake,this,GetActorLocation()-FVector(0,0,88),.9f,nullptr,FVector::ZeroVector,FMath::Clamp(Fall*.00035f,.35f,.9f));
 	AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,86),FMath::Clamp(Fall*.2f,200.f,460.f),HeroColor,.4f);
 }
@@ -356,6 +358,13 @@ void AHero_Prime::ShowCast(int32 Slot)
 	ZoomPulse = 1.f;
 	ZoomPeak = bBig ? 9.f : 4.5f;
 	AddCameraShake(bBig ? 6.f : 2.5f);
+	if (AHeroCinema* Cam=AHeroCinema::Get(this))
+	{
+		// The showpieces get a framed shot; it ends as the power lands.
+		if (Slot==MeteorFall) { Cam->Shoot(EHeroShot::Sky,this,1.9f,.42f); }
+		else if (Slot==TimeStop) { Cam->Shoot(EHeroShot::Sky,this,1.5f,.5f); }
+		else if (Slot==FrostNova || Slot==WebBurst) { Cam->Shoot(EHeroShot::Side,this,1.f,.34f); }
+	}
 	const FLinearColor Tone = Slot<=WebBurst ? FLinearColor(.8f,.92f,1.f) : Slot==GravityWell || Slot==Telekinesis ? FLinearColor(.62f,.36f,1.f)
 		: Slot==TimeStop || Slot==MeteorFall ? FLinearColor(1.f,.74f,.26f) : Slot==BladeOrbit || Slot==Aegis ? HeroColor : FLinearColor(.25f,.85f,1.f);
 	AHeroFX::Pattern(GetWorld(),GetMesh()->GetSocketLocation(TEXT("hand_r")),bBig?70.f:42.f,Tone,.26f,EPowerShape::Flare);

@@ -1,4 +1,6 @@
 #include "PowerCanvas.h"
+#include "GroundScar.h"
+#include "HeroCinema.h"
 #include "GameFramework/Character.h"
 
 // The motion trail is anchored to the animated joint. The short impact
@@ -41,8 +43,9 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 				return P+Plane(I*2.4f+D*2.4f,X,Y)*(D*471.f)+Up*(D*(Rnd(I)-.52f)*221.f);
 			},.93f);
 		}
-		C.Scatter(P,U,546.f,43,Lilac);
-		Glow(P,Violet,3.9f*Pulse,524.f);
+		if(!bMarked) { bMarked=true; Blast(GetWorld(),P,210.f,EBlastHue::Violet,false); AHeroCinema::Impact(this,P,1.3f); }
+		C.Embers(P,50,1500.f,T,Lilac,FVector::ZeroVector,P.Z-170.f,2,.6f);
+		Glow(P,Violet,9.f*Pulse,800.f);
 		return;
 	}
 	if(Mode==EPowerEffect::Swipe)
@@ -98,7 +101,19 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 		C.Flare(P,161.f,Jade,Heat*.78f);
 		C.Flare(P,259.f,Ice,Heat*.81f,.18f);
 		C.Glint(P,67.f,Silk,Heat);
-		C.Scatter(P,T/.73f,432.f,58,Jade);
+		if(!bMarked)
+		{
+			bMarked=true;
+			AGroundScar::Leave(GetWorld(),P,Scale*.75f,11.f,FLinearColor(.1f,1.f,.5f),false,N);
+			AHeroCinema::Impact(this,P,1.1f);
+		}
+		C.Streak(P,900.f,Jade,Heat);
+		C.Embers(P,52,1500.f,T,FLinearColor(.5f,1.f,.7f),N*.7f,P.Z-15.f,4,.75f);
+		for(int32 I=0;I<12;I++)
+		{
+			const float V=Clamp01(T/.77f);
+			C.Blaze(P+Plane(I*.5236f,X,Y)*(Scale*Burst*(.55f+.4f*Rnd(I)))+N*(30.f+80.f*V),(80.f+130.f*V),.34f+.6f*V,0.f,.7f*(1.f-Ease(V)),.75f,I*1.9f,0,I&1);
+		}
 		for(int32 I=0;I<15;I++)
 		{
 			const float Angle=2.f*PI*I/15.f;
@@ -117,7 +132,6 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 			C.Flow(15,24.f,Jade,.55f*Surge,[&](float U){
 				return P+Plane(Angle+U*.54f,X,Y)*(Scale*Burst*(.88f+.08f*U))+N*(6.f+16.f*U);
 			});
-			C.Fog(Base+N*(T*82.f),61.f+T*103.f,Dust*1.65f,.56f*Surge,.28f*FMath::Sin(Angle),.62f);
 			for(int32 J=0;J<4;J++)
 			{
 				const float F=Clamp01(T/(.42f+.39f*Rnd(4*I+J)));
@@ -125,7 +139,7 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 				C.Chip(Pos,5.4f+16.f*Rnd(3*I+J),F*9+J+I,J?Rock:Jade,(1.f-F)*.95f,!J);
 			}
 		}
-		Glow(P+N*63,Jade,3.7f*Surge,Scale*1.17f);
+		Glow(P+N*63,Jade,9.f*Surge,Scale*2.f);
 		return;
 	}
 	if(Mode==EPowerEffect::Strike)
@@ -156,12 +170,18 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 		C.Flare(P,Size*96,Amber,Hot*.79f);
 		C.Flare(P,Size*141,Sun,Hot*.65f,.19f);
 		C.Glint(P,Size*42,Sun,Hot);
-		C.Scatter(P,T/.44f,214*Size,23,Gold);
+		C.Embers(P,Scale>1.f?34:16,(Scale>1.f?1250.f:800.f),T,FLinearColor(1.f,.72f,.35f),EndPoint*.9f,P.Z-150.f,Scale>1.f?1:6,.42f);
+		if(Scale>1.f)
+		{
+			C.Streak(P,420.f,Amber,Hot);
+			if(!bMarked) { bMarked=true; AHeroCinema::Impact(this,P,.5f); }
+			for(int32 I=0;I<3;I++) {C.Blaze(P+EndPoint*(30.f*I+90.f*T),(58.f+80.f*T)*Size,.2f+T*1.3f,.3f*Hot,.4f*(1.f-U),.4f,I*2.f,0,I&1);}
+		}
 		for(int32 I=0;I<10;I++)
 		{
 			const FVector V=Plane(I*2.4f,Axis,Cross);
 			C.Chip(P+V*(U*Size*(54.f+91.f*Rnd(I)))+Axis*(Size*22.f*U)-Up*(43*U*U),Size*(4.f+5.f*Rnd(I)),I+U*9,Rock,.74f*(1-U));
 		}
-		Glow(P-Axis*26,Amber,Size*3.5f*Hot,190.f*Size);
+		Glow(P-Axis*26,Amber,Size*8.f*Hot,300.f*Size);
 	}
 }

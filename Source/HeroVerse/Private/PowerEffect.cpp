@@ -16,7 +16,7 @@
 
 void FPowerGeometry::Reset()
 {
-	Vertices.Reset(); Indices.Reset(); UV.Reset(); Colors.Reset();
+	Vertices.Reset(); Indices.Reset(); UV.Reset(); Colors.Reset(); Normals.Reset();
 }
 
 void FPowerGeometry::Flush(UProceduralMeshComponent* Mesh,int32 Section)
@@ -32,10 +32,10 @@ void FPowerGeometry::Flush(UProceduralMeshComponent* Mesh,int32 Section)
 	if(Prev && Prev->ProcVertexBuffer.Num()==Vertices.Num() && Prev->ProcIndexBuffer.Num()==Indices.Num()
 		&& !FMemory::Memcmp(Prev->ProcIndexBuffer.GetData(),Indices.GetData(),Indices.Num()*sizeof(int32)))
 	{
-		Mesh->UpdateMeshSection(Section,Vertices,{},UV,Colors,{});
+		Mesh->UpdateMeshSection(Section,Vertices,Normals,UV,Colors,{});
 		return;
 	}
-	Mesh->CreateMeshSection(Section,Vertices,Indices,{},UV,Colors,{},false);
+	Mesh->CreateMeshSection(Section,Vertices,Indices,Normals,UV,Colors,{},false);
 }
 
 APowerEffect::APowerEffect()
@@ -48,12 +48,42 @@ APowerEffect::APowerEffect()
 	Surface->SetCanEverAffectNavigation(false);
 	Surface->SetCastShadow(false);
 	Surface->SetBoundsScale(1.7f);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Filament(TEXT("/Game/Characters/Vanguard/Effects/M_Filament"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Matter(TEXT("/Game/Characters/Vanguard/Effects/M_Dust"));
-	Surface->SetMaterial(0,Filament.Object);
-	Surface->SetMaterial(1,Matter.Object);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Flow(TEXT("/Game/Characters/Vanguard/Effects/M_PowerFlow"));
-	Surface->SetMaterial(2,Flow.Object);
+}
+
+TArray<UMaterialInterface*> APowerEffect::Materials()
+{
+	// In the order of the mesh sections: lines, dust, streams, fire, solid pieces; then the shells.
+	TArray<UMaterialInterface*> All;
+	for(const TCHAR* Path:{TEXT("/Game/HeroVerse/Cinema/M_Strand.M_Strand"),TEXT("/Game/Characters/Vanguard/Effects/M_Dust.M_Dust"),
+		TEXT("/Game/HeroVerse/Cinema/M_Current.M_Current"),TEXT("/Game/HeroVerse/Cinema/M_Blaze.M_Blaze"),TEXT("/Game/HeroVerse/Cinema/M_Shard.M_Shard"),
+		TEXT("/Game/HeroVerse/Cinema/M_Lava.M_Lava"),TEXT("/Game/HeroVerse/Cinema/M_Shield.M_Shield"),TEXT("/Game/HeroVerse/Cinema/M_Scorch.M_Scorch"),
+		TEXT("/Game/HeroVerse/Cinema/M_Lens.M_Lens")})
+	{
+		All.Add(LoadObject<UMaterialInterface>(nullptr,Path));
+	}
+	return All;
+}
+
+void APowerEffect::Struck(const FVector& From)
+{
+	StruckAge=0.f;
+	StruckDir=(From-(Source.IsValid()?Source->GetActorLocation():GetActorLocation())).GetSafeNormal(SMALL_NUMBER,FVector::UpVector);
+}
+
+void APowerEffect::BuildFire(const FPowerCanvas& C)
+{
+	Sprites.Sort([](const FPowerSprite& A,const FPowerSprite& B) {return A.Depth>B.Depth;});
+	for(const FPowerSprite& S:Sprites)
+	{
+		const FVector X=PowerArt::Plane(S.Angle,C.Right,C.Up)*S.Radius,Y=PowerArt::Plane(S.Angle+HALF_PI,C.Right,C.Up)*S.Radius;
+		const FColor Data=FPowerCanvas::Color(FLinearColor(S.Heat,S.Density,S.Dust),S.Frame);
+		C.Quad(Fire,S.At-X-Y,S.At+X-Y,S.At+X+Y,S.At-X+Y,Data,Data);
+		for(int32 I=0;I<4;++I)
+		{
+			FVector2D& At=Fire.UV[Fire.UV.Num()-4+I];
+			At.X=S.Hue+(S.bFlip?1.-At.X:At.X)*.996+.002;
+		}
+	}
 }
 
 APowerEffect* APowerEffect::Play(EPowerEffect Kind,AActor* Caster,FVector Center,float Seconds,
@@ -77,7 +107,9 @@ APowerEffect* APowerEffect::Play(EPowerEffect Kind,AActor* Caster,FVector Center
 void APowerEffect::Setup(UAnimSequence* Pose)
 {
 	FadeTime=FMath::Min(.24f,Lifetime*.36f);
-	if(Mode==EPowerEffect::Gravity || Mode==EPowerEffect::Meteor)
+	const TArray<UMaterialInterface*> Mats=Materials();
+	for(int32 I=0;I<5;++I) {Surface->SetMaterial(I,Mats[I]);}
+	if(Mode==EPowerEffect::Gravity || Mode==EPowerEffect::Meteor || Mode==EPowerEffect::Aegis)
 	{
 		Core=NewObject<UStaticMeshComponent>(this);
 		Core->SetupAttachment(Surface);
@@ -85,7 +117,8 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 		Core->SetCanEverAffectNavigation(false);
 		Core->SetCastShadow(false);
 		Core->SetStaticMesh(HeroVisuals::Sphere());
-		Core->SetMaterial(0,Mode==EPowerEffect::Meteor ? HeroVisuals::MakeSolid(this,FLinearColor(.02f,.014f,.012f),0.f,.95f)
+		if(Mode==EPowerEffect::Aegis) {CoreLook=UMaterialInstanceDynamic::Create(Mats[6],this);}
+		Core->SetMaterial(0,CoreLook ? CoreLook.Get() : Mode==EPowerEffect::Meteor ? Mats[5]
 			: LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Vanguard/Effects/M_Singularity.M_Singularity")));
 		Core->SetRelativeScale3D(FVector(.001));
 		Core->RegisterComponent();
@@ -134,22 +167,28 @@ void APowerEffect::Tick(float Dt)
 		if(GetWorld()->GetSubsystem<UTimeStop>()->IsActive()) {return;}
 	}
 	Age+=Dt;
+	StruckAge+=Dt;
 	if(Age>=Lifetime || (!Source.IsValid() && (Mode==EPowerEffect::Lift || Mode==EPowerEffect::Flight || Mode==EPowerEffect::Disc))) {Destroy(); return;}
 	const APlayerCameraManager* Cam=UGameplayStatics::GetPlayerCameraManager(this,0);
 	if(!Cam) {return;}
 	const FRotationMatrix Basis(Cam->GetCameraRotation());
-	Lines.Reset(); Particles.Reset(); Gas.Reset();
+	Lines.Reset(); Particles.Reset(); Gas.Reset(); Fire.Reset(); Solid.Reset(); Sprites.Reset();
 	FPowerCanvas C{Lines,Particles,Gas,GetActorLocation(),Cam->GetCameraLocation(),Basis.GetUnitAxis(EAxis::Y),
-		Basis.GetUnitAxis(EAxis::Z),PowerArt::Ease((Lifetime-Age)/FadeTime),Age};
+		Basis.GetUnitAxis(EAxis::Z),PowerArt::Ease((Lifetime-Age)/FadeTime),Age,Sprites,Solid};
 	if(Mode<=EPowerEffect::Contact) {DrawWeb(C);}
 	else if(Mode<=EPowerEffect::Gravity) {DrawEnergy(C);}
 	else if(Mode<=EPowerEffect::Landing) {DrawForms(C);}
 	else if(Mode<=EPowerEffect::Flight) {DrawMotion(C);}
 	else if(Mode<=EPowerEffect::Implode) {DrawStrike(C);}
+	else if(Mode==EPowerEffect::Blast) {DrawBlast(C);}
+	else if(Mode==EPowerEffect::Sparks) {DrawSparks(C);}
 	else {DrawArcana(C);}
+	BuildFire(C);
 	Lines.Flush(Surface,0);
 	Particles.Flush(Surface,1);
 	Gas.Flush(Surface,2);
+	Fire.Flush(Surface,3);
+	Solid.Flush(Surface,4);
 }
 
 void APowerEffect::DrawWeb(FPowerCanvas& C)

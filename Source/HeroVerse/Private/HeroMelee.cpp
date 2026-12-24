@@ -1,4 +1,5 @@
 #include "Hero_Prime.h"
+#include "HeroCinema.h"
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
@@ -220,6 +221,13 @@ void AHero_Prime::ConnectStrike()
 		Hit.Knockback=D*M.Push+FVector::UpVector*M.Lift;
 		const float Applied=Enemy->ReceiveHit(Hit,this);
 		if(Applied<=0) { continue; }
+		if(Enemy->IsDead())
+		{
+			// The blow that ends the fight gets its close-up.
+			bool bLast=true;
+			for(const auto* Other:HeroCombat::FindEnemies(this,From,2600.f)) { bLast&=Other==Enemy || Other->IsDead(); }
+			if(AHeroCinema* Cam=AHeroCinema::Get(this); Cam && bLast) { Cam->Shoot(EHeroShot::Strike,this,1.3f,.22f,Enemy); }
+		}
 		const float Z=ActiveStrike>=Aerial ? FMath::Clamp(float(From.Z+46.f-Center.Z),-67.f,46.f) : (ActiveStrike==Body?4.f:39.f);
 		const FVector At=Center-D*Enemy->GetCapsuleComponent()->GetScaledCapsuleRadius()+FVector(0,0,Z);
 		const FVector Line=(D+FVector::UpVector*(ActiveStrike==Rising?1.75:.18)).GetSafeNormal();

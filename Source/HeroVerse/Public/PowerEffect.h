@@ -14,7 +14,19 @@ enum class EPowerEffect : uint8
 	Pull, Dash, Bind, Cocoon, WebField, Contact, Disc, Beam, Quake, Gravity,
 	Clock, Blink, Growth, Landing, Lift, Flight,
 	Swipe, Strike, KineticTrail, KineticImpact, Charge, Implode,
-	Bolt, Meteor, Blades, Aegis, Frost, SuitUp
+	Bolt, Meteor, Blades, Aegis, Frost, SuitUp, Blast, Sparks
+};
+
+/** Colour of the simulated fire. */
+enum class EBlastHue : uint8 { Fire, Blue, Violet, Jade, Cyan };
+
+/** One flat piece of fire or smoke. They are sorted back to front before drawing. */
+struct FPowerSprite
+{
+	FVector At;
+	float Radius, Frame, Heat, Density, Dust, Angle, Depth;
+	int32 Hue;
+	bool bFlip;
 };
 
 /** Buffer storage is retained for the lifetime of an effect. The two sections
@@ -25,6 +37,7 @@ struct FPowerGeometry
 	TArray<FVector2D> UV;
 	TArray<int32> Indices;
 	TArray<FColor> Colors;
+	TArray<FVector> Normals; // solid pieces only
 	void Reset();
 	void Flush(UProceduralMeshComponent* Mesh, int32 Section);
 };
@@ -38,7 +51,15 @@ public:
 	static APowerEffect* Play(EPowerEffect Kind, AActor* Caster, FVector Center, float Seconds,
 		USceneComponent* Endpoint = nullptr, FVector End = FVector::ZeroVector, float Size = 1.f,
 		UAnimSequence* ResidualPose = nullptr);
+	/** An explosion on its own: simulated fire and smoke, embers, rock and light. Size is the fireball's radius in cm. */
+	static APowerEffect* Blast(UWorld* World, const FVector& At, float Size, EBlastHue Hue = EBlastHue::Fire, bool bGround = true);
+	/** A shower of hot metal along Dir, with a puff of smoke. Size 1 is a heavy hit. */
+	static APowerEffect* Shower(UWorld* World, const FVector& At, const FVector& Dir, float Size);
+	/** The materials every effect needs, for loading them before the first cast. */
+	static TArray<UMaterialInterface*> Materials();
 	void Finish(float Seconds = .17f);
+	/** Lights up the dome where something struck it. */
+	void Struck(const FVector& From);
 	/** Seconds from a meteor appearing in the sky to it hitting the ground. */
 	static constexpr float MeteorFall = .62f;
 	void SetHue(const FLinearColor& Color) { AuraHue=Color; }
@@ -61,6 +82,19 @@ private:
 	FPowerGeometry Lines;
 	FPowerGeometry Particles;
 	FPowerGeometry Gas;
+	FPowerGeometry Fire;
+	FPowerGeometry Solid;
+	TArray<FPowerSprite> Sprites;
+	EBlastHue BlastHue = EBlastHue::Fire;
+	bool bGrounded = true, bMarked = false;
+	int32 Variant = 0;
+	float StruckAge = 9.f;
+	FVector StruckDir = FVector::UpVector;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoreLook;
+	void Burst(struct FPowerCanvas& Canvas, const FVector& At, float Size, float Q, EBlastHue Hue, bool bGround, int32 Seed);
+	void DrawSparks(struct FPowerCanvas& Canvas);
+	void DrawBlast(struct FPowerCanvas& Canvas);
+	void BuildFire(const struct FPowerCanvas& Canvas);
 	void Setup(UAnimSequence* Pose);
 	void Echoes(UAnimSequence* Pose);
 	void Glow(const FVector& At, FLinearColor Color, float Power, float Radius);

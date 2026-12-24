@@ -17,7 +17,9 @@ FHeroSettings& FHeroSettings::Get()
 		Read(TEXT("MusicVolume"), Settings.Music, 0, 10);
 		Read(TEXT("EffectsVolume"), Settings.Effects, 0, 10);
 		Read(TEXT("LookSpeed"), Settings.Look, 1, 30);
-		int32 Invert = 0, Sky = 0;
+		int32 Invert = 0, Sky = 0, Film = 1;
+		Read(TEXT("CinematicCamera"), Film, 0, 1);
+		Settings.bCinematic = Film != 0;
 		Read(TEXT("InvertY"), Invert, 0, 1);
 		Read(TEXT("Weather"), Sky, 0, 3);
 		Settings.bInvertY = Invert != 0;
@@ -34,5 +36,6 @@ void FHeroSettings::Save() const
 	GConfig->SetInt(TEXT("HeroVerse"), TEXT("LookSpeed"), Look, GGameUserSettingsIni);
 	GConfig->SetInt(TEXT("HeroVerse"), TEXT("InvertY"), bInvertY ? 1 : 0, GGameUserSettingsIni);
 	GConfig->SetInt(TEXT("HeroVerse"), TEXT("Weather"), static_cast<int32>(Weather), GGameUserSettingsIni);
+	GConfig->SetInt(TEXT("HeroVerse"), TEXT("CinematicCamera"), bCinematic ? 1 : 0, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }

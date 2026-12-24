@@ -23,6 +23,7 @@
 #include "HeroSuits.h"
 #include "MissionDirector.h"
 #include "Camera/PlayerCameraManager.h"
+#include "HeroCinema.h"
 
 namespace
 {
@@ -74,6 +75,14 @@ void AHeroHUD::DrawHUD()
 	const AHeroCharacter* Hero = Cast<AHeroCharacter>(PC->GetPawn());
 	S = Canvas->ClipY / RefHeight;
 
+	if (const AHeroCinema* Cam = AHeroCinema::Get(this); Cam && Cam->GetBars() > 0.01f)
+	{
+		// A framed shot: scope bars slide in and the readouts step aside.
+		const float Bar = RefHeight * 0.115f * Cam->GetBars(), Wide = Canvas->ClipX / S;
+		Rect(0.f, 0.f, Wide, Bar, FLinearColor::Black);
+		Rect(0.f, RefHeight - Bar, Wide, Bar + 2.f, FLinearColor::Black);
+		if (Cam->GetBars() > 0.12f && !PC->IsPowerMenuOpen() && !PC->IsPauseOpen()) { return; }
+	}
 	if (Hero && Hero->IsCockpitView())
 	{
 		DrawCockpit(); // under the panels, so the canopy frames the view without hiding the readouts

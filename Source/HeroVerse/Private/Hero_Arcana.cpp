@@ -80,7 +80,13 @@ void AHero_Prime::CastMeteors()
 		const float Angle = i * 2.4f;
 		const FVector At = i == 0 ? Centre : Land(Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * (170.f + 62.f * i));
 		if (i && FVector::Dist2D(At, GetActorLocation()) < 480.f) { continue; } // not on our own head
-		const FVector Sky = At + FVector(0.f, 0.f, 2600.f) + Away * 900.f + Side * (260.f * FMath::Sin(i * 1.7f));
+		// In from ahead and high, where the player can watch it come; steeper if a tower is in the way.
+		FVector Sky = At;
+		for (const float Slant : { 2700.f, 1700.f, 700.f })
+		{
+			Sky = At + FVector(0.f, 0.f, 2400.f) + Away * Slant + Side * (420.f * FMath::Sin(i * 1.7f));
+			if (!World->LineTraceTestByChannel(At + FVector(0.f, 0.f, 200.f), Sky, ECC_WorldStatic, Query)) { break; }
+		}
 		const float Size = i == 0 ? 1.5f : FMath::FRandRange(0.7f, 1.05f);
 		FTimerHandle Fall, Hit;
 		GetWorldTimerManager().SetTimer(Fall, [Self, At, Sky, Size]()
@@ -114,6 +120,13 @@ void AHero_Prime::StartAegis()
 	SetInvulnerable(AegisRemaining);
 	AegisAura = APowerEffect::Play(EPowerEffect::Aegis, this, GetActorLocation(), AegisRemaining);
 	if (AegisAura.IsValid()) { AegisAura->SetHue(HeroColor); }
+}
+
+float AHero_Prime::ReceiveHit(const FCombatHit& Hit, AActor* Source)
+{
+	// The dome takes it: show where.
+	if (AegisRemaining > 0.f && AegisAura.IsValid() && Source) { AegisAura->Struck(Source->GetActorLocation()); }
+	return Super::ReceiveHit(Hit, Source);
 }
 
 void AHero_Prime::CastFrost()
@@ -172,6 +185,7 @@ void AHero_Prime::TickArcana(float Dt)
 				Shove.HitStop = 0.f;
 				Shove.Knockback = (Enemy->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() * 900.f + FVector(0.f, 0.f, 260.f);
 				Enemy->ReceiveHit(Shove, this);
+				if (AegisAura.IsValid()) { AegisAura->Struck(Enemy->GetActorLocation()); }
 			}
 		}
 	}

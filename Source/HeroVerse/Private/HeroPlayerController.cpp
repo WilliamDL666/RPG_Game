@@ -1,4 +1,6 @@
 #include "HeroPlayerController.h"
+#include "HeroCinema.h"
+#include "ShaderCompiler.h"
 
 #include "CityInfo.h"
 #include "UnrealClient.h"
@@ -42,6 +44,7 @@
 
 AHeroPlayerController::AHeroPlayerController()
 {
+	PlayerCameraManagerClass = AHeroCinema::StaticClass();
 	Roster = {
 		AHero_Prime::StaticClass(),
 		AHero_Flyer::StaticClass(),
@@ -617,6 +620,12 @@ void AHeroPlayerController::HvAct(const FString& What)
 			SetControlRotation(FRotator(-6.f, (-From).Rotation().Yaw, 0.f));
 		}
 	}
+	else if (bTestClock && What == TEXT("last"))
+	{
+		// One weakened soldier within reach: the next few blows end the fight.
+		const FVector Ahead = FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector();
+		if (AEnemyCharacter* Robot = AEnemyCharacter::Spawn(GetWorld(), static_cast<EEnemyKind>(0), Hero->GetActorLocation() + Ahead * 190.f)) { Robot->Health = 8.f; }
+	}
 	else if (bTestClock && What == TEXT("kill"))
 	{
 		// Everything hostile within 15 m drops dead, pushed away from the hero.
@@ -757,6 +766,10 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 		}
 	}
 	TickCurtain();
+#if WITH_EDITOR
+	// Tests start once the picture is real: until then materials show as grey checks.
+	if (bTestClock && TestTime < 0.1f && GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0 && GetWorld()->GetRealTimeSeconds() < 240.f) { DeltaTime = 0.f; }
+#endif
 	TestTime += DeltaTime;
 	RunDebugScript();
 	if (PendingForm != INDEX_NONE && Now>=TransferAt)
@@ -1096,6 +1109,7 @@ void AHeroPlayerController::FillPauseRows()
 	PauseRows.Add({ TEXT("Effects volume"), FString::FromInt(Settings.Effects), true });
 	PauseRows.Add({ TEXT("Mouse speed"), FString::Printf(TEXT("%.1f"), Settings.Look / 10.f), true });
 	PauseRows.Add({ TEXT("Invert look"), OnOff(Settings.bInvertY), true });
+	PauseRows.Add({ TEXT("Cinematic camera"), OnOff(Settings.bCinematic), true });
 	PauseRows.Add({ TEXT("Weather"), Skies[static_cast<int32>(Settings.Weather)], true });
 	PauseRows.Add({ TEXT("Language"), HeroLocale::IsChinese() ? FString(TEXT("\u4E2D\u6587")) : FString(TEXT("English")), true });
 	PauseRows.Add({ TEXT("Key bindings"), FString(), false });
@@ -1148,10 +1162,11 @@ void AHeroPlayerController::ChangePauseRow(int32 Row, int32 Step)
 	case 7: Turn(Settings.Effects, 0, 10); break;
 	case 8: Turn(Settings.Look, 2, 30); break;
 	case 9: Settings.bInvertY = !Settings.bInvertY; break;
-	case 10: Settings.Weather = static_cast<EWeather>((static_cast<int32>(Settings.Weather) + Step + 4) % 4); break;
-	case 11: OnLanguage(); break;
-	case 12: bKeyPage = true; PauseRow = 0; break;
-	case 13:
+	case 10: Settings.bCinematic = !Settings.bCinematic; break;
+	case 11: Settings.Weather = static_cast<EWeather>((static_cast<int32>(Settings.Weather) + Step + 4) % 4); break;
+	case 12: OnLanguage(); break;
+	case 13: bKeyPage = true; PauseRow = 0; break;
+	case 14:
 		Settings.Save();
 		SaveProgress();
 		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
