@@ -70,6 +70,7 @@ private:
 	FVector WarpAt = FVector::ZeroVector;
 	FVector2D WarpSize = FVector2D::ZeroVector;
 	uint64 WarpFrame = 0, HeatFrame = 0;
+	double HeatSeen = -10.;
 	FVector HeatAt = FVector::ZeroVector;
 	FVector2D HeatSize = FVector2D::ZeroVector;
 	FVector SmearAt = FVector::ZeroVector;

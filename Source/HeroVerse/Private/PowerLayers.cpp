@@ -399,7 +399,7 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 			AGroundScar::Leave(GetWorld(),P+Up*20,Scale<0.f?210.f:380.f,12.f,FLinearColor(1.f,.36f,.05f));
 			AHeroCinema::Impact(this,P+Up*90,Scale<0.f?.6f:1.2f);
 		}
-		Glow(P+Up*(.55f*Height),Gold,12.f,900.f);
+		Glow(P+Up*(.55f*Height),FLinearColor(1.f,.5f,.18f),4.5f,900.f);
 		return;
 	}
 	// The same landing transform drives the controller's descent and the marks.

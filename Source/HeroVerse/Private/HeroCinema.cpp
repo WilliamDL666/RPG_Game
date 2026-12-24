@@ -97,6 +97,7 @@ void AHeroCinema::Heat(const FVector& At, float Radius, float Strength)
 	HeatAt = At;
 	HeatSize = FVector2D(Radius, Strength);
 	HeatFrame = GFrameCounter;
+	HeatSeen = FPlatformTime::Seconds();
 }
 
 void AHeroCinema::Slow(float Speed, float Seconds, bool bReward)
@@ -337,8 +338,8 @@ void AHeroCinema::Grade(const FMinimalViewInfo& View)
 	Post.bOverride_LensFlareIntensity = Post.bOverride_LensFlareThreshold = true;
 	Post.LensFlareIntensity = 0.32f;
 	Post.LensFlareThreshold = 9.f;
-	// The iris closes slowly: a fireball may burn out the picture, but must not leave the street dark behind it.
-	Post.bOverride_AutoExposureSpeedUp = true;
+	// The iris closes slowly on a fireball, which would otherwise leave the street dark behind it. Daylight still gets the usual speed.
+	Post.bOverride_AutoExposureSpeedUp = Bars > 0.01f || FPlatformTime::Seconds() - HeatSeen < 1.0;
 	Post.AutoExposureSpeedUp = 0.8f;
 	// Under the follow camera's own settings (time stop drains the colour there), so it goes in first.
 	AddCachedPPBlend(Post, 1.f - View.PostProcessBlendWeight);
