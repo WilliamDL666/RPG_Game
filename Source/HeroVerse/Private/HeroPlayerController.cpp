@@ -570,6 +570,15 @@ void AHeroPlayerController::HvGoto(const FString& Tag, int32 Index, float Distan
 	UE_LOG(LogTemp, Log, TEXT("HeroVerse: HvGoto %s %d of %d at %s"), *Tag, Index, Found.Num(), *Target->GetActorLocation().ToString());
 }
 
+void AHeroPlayerController::HvPlace(const FString& MeshPath, float X, float Y, float Z, float Yaw)
+{
+	UStaticMesh* Model = bTestClock ? LoadObject<UStaticMesh>(nullptr, *MeshPath) : nullptr;
+	AStaticMeshActor* Stand = Model ? GetWorld()->SpawnActor<AStaticMeshActor>(FVector(X, Y, Z), FRotator(0.f, Yaw, 0.f)) : nullptr;
+	if (!Stand) { return; }
+	Stand->SetMobility(EComponentMobility::Movable);
+	Stand->GetStaticMeshComponent()->SetStaticMesh(Model);
+}
+
 void AHeroPlayerController::HvTp(float X, float Y, float Z, float Yaw, float Pitch)
 {
 	if (APawn* Mine = GetPawn())
