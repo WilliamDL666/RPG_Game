@@ -1,4 +1,7 @@
 #include "HeroPlayerController.h"
+
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "HeroCinema.h"
 #include "ShaderCompiler.h"
 
@@ -521,8 +524,11 @@ void AHeroPlayerController::HvPerf(const FString& Label, int32 Frames)
 		double Sum = 0.0;
 		for (const double T : *Times) { Sum += T; }
 		Times->Sort();
-		UE_LOG(LogTemp, Log, TEXT("HeroVerse: perf %s: %.1f ms avg (%.0f fps), slowest 5%% %.1f ms, worst %.1f ms, game %.1f, draw %.1f, GPU %.1f ms, %d frames"), *Label,
+		const FString Line = FString::Printf(TEXT("perf %s: %.1f ms avg (%.0f fps), slowest 5%% %.1f ms, worst %.1f ms, game %.1f, draw %.1f, GPU %.1f ms, %d frames"), *Label,
 			Sum / Frames, 1000.0 * Frames / Sum, (*Times)[Frames * 95 / 100], Times->Last(), *Game / Frames, *Draw / Frames, *Gpu / Frames, Frames);
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: %s"), *Line);
+		// The shipped game keeps no log, and that is the build whose frame rate matters.
+		FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *(FPaths::ProjectSavedDir() / TEXT("Perf.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 		return false;
 	}));
 }
