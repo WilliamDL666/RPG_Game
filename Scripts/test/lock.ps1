@@ -14,11 +14,23 @@ function Wait-Memory([double]$Need) {
 }
 
 # Somebody is playing another game on this computer: it needs the graphics card, and frame times measured beside it are worth nothing.
-function Find-Game {
-  $load = @{}
-  foreach ($c in (Get-Counter '\GPU Engine(*engtype_3D)\Utilization Percentage' -SampleInterval 2 -ErrorAction SilentlyContinue).CounterSamples) {
-    if ($c.CookedValue -gt 0 -and $c.InstanceName -match 'pid_(\d+)_') { $load[[int]$Matches[1]] += $c.CookedValue }
+# Share of the graphics card each process has taken since the last call (3D and computing), by process id. The first call only starts the clock.
+$CardCounter = $null; $CardLast = @{}; $CardWhen = 0
+function Read-Card {
+  if (!$script:CardCounter) { $script:CardCounter = New-Object Diagnostics.PerformanceCounterCategory 'GPU Engine' }
+  $all = $script:CardCounter.ReadCategory()['Utilization Percentage']; $use = @{}; $now = 0
+  foreach ($k in $all.Keys) {
+    $one = $all[$k].Sample; $now = $one.TimeStamp100nSec
+    if ($k -notmatch 'pid_(\d+)_.*engtype_(3d|compute|cuda|graphics)') { continue }
+    $id = [int]$Matches[1]
+    if ($script:CardLast.ContainsKey($k) -and $now -gt $script:CardWhen) { $use[$id] += ($one.RawValue - $script:CardLast[$k]) / ($now - $script:CardWhen) * 100 }
+    $script:CardLast[$k] = $one.RawValue
   }
+  $script:CardWhen = $now
+  $use
+}
+function Find-Game {
+  [void](Read-Card); Start-Sleep 2; $load = Read-Card
   foreach ($id in $load.Keys) {
     if ($load[$id] -lt 30) { continue }
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
