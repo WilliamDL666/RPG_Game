@@ -709,6 +709,18 @@ void AHeroPlayerController::HvAct(const FString& What)
 			}
 		}
 	}
+	else if (bTestClock && What==TEXT("topple"))
+	{
+		// Every robot within 8 m is thrown off its feet and lives, to look at the fall and the way up.
+		for (TActorIterator<AEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			if (FVector::Dist(It->GetActorLocation(), Hero->GetActorLocation()) > 800.f) { continue; }
+			FCombatHit Hit;
+			Hit.Damage = 2.f;
+			Hit.Knockback = FVector(0.f, 0.f, 310.f);
+			It->ReceiveHit(Hit, Hero);
+		}
+	}
 	else if (bTestClock && What==TEXT("rush")) { Hero->HandleSprint(true); Hero->HandleAttack(); Hero->HandleSprint(false); }
 	else if (bTestClock && (What==TEXT("spar") || What==TEXT("partner") || What==TEXT("receiver")))
 	{
