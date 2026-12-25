@@ -34,6 +34,11 @@ foreach ($shot in $Shots) {
   $at = $first[$key]+[double]::Parse($delay,$clock)
   $timeline += [pscustomobject]@{Time=$at; Action="HvShot $name"; Order=$timeline.Count}
 }
+# Pictures do not need the graphics card at full power; only a measurement (or a script with its own limit) runs free.
+if ($env:HV_FPS -or $Script -notmatch 'HvPerf|csvprofile|ProfileGPU|MaxFPS') {
+  $limit = if ($env:HV_FPS) { $env:HV_FPS } else { '50' }
+  $timeline += [pscustomobject]@{Time=0.3; Action="t.MaxFPS $limit"; Order=-1}
+}
 $timeline = @($timeline | Sort-Object -Property Time,Order)
 $commands = ($timeline | ForEach-Object { $_.Time.ToString('0.###',$clock)+'='+$_.Action }) -join '|'
 if (!$KeepOpen) {

@@ -52,16 +52,51 @@ function Wait-Game {
   }
 }
 
+# On 25 December the whole computer switched itself off twice while a test ran beside somebody's render (no blue screen, on mains: heat).
+# So only one heavy thing at a time: wait for the other render to end, let the card cool down first, and never give the compiler all processor threads.
+function Read-Heat { try { [double]((nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader) | Select-Object -First 1) } catch { 0 } }
+function Find-Render {
+  [void](Read-Card); Start-Sleep 4; $load = Read-Card; $sum = 0; $who = @()
+  foreach ($id in $load.Keys) {
+    if ($load[$id] -lt 5) { continue }
+    $name = (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+    if ($name -and $name -ne 'dwm') { $sum += $load[$id]; $who += $name }
+  }
+  if ($sum -ge 35) { return "$($who -join ', ') on the graphics card" }
+  $cpu = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
+  if ($cpu -ge 75) { return "processor at $cpu %" }
+}
+function Wait-Room([int]$Minutes = 40) {
+  $env:HV_FPS = $null; $quiet = 0; $until = (Get-Date).AddMinutes($Minutes); $said = $false
+  while ($quiet -lt 2) {
+    $busy = Find-Render
+    if (!$busy) { ++$quiet; continue }
+    $quiet = 0
+    if (!$said) { "waiting for another heavy program: $busy ($(Get-Date -Format HH:mm))"; $said = $true }
+    if ((Get-Date) -gt $until) { "still busy after $Minutes minutes: going on slowly (20 pictures a second)"; $env:HV_FPS = '20'; break }
+    Start-Sleep 20
+  }
+  $until = (Get-Date).AddMinutes(5)
+  while ((Read-Heat) -gt 75 -and (Get-Date) -lt $until) { Start-Sleep 5 }
+}
+# Programs started from here inherit the threads: 4 of the fast cores and all 16 small ones. (The engine takes all of them back at its start; run.ps1 gives it -corelimit instead.)
+$Threads = @{ Compiler = 0xFFFF0055L }
+function Set-Threads([long]$Mask) {
+  $me = Get-Process -Id $PID; $was = $me.ProcessorAffinity
+  if ([Environment]::ProcessorCount -eq 32) { $me.ProcessorAffinity = [IntPtr]$Mask }
+  $was
+}
+
 function Use-Engine([scriptblock]$Work) {
   $gate = New-Object Threading.Mutex($false, 'Global\HeroVerseEngine')
   while ($true) {
     Wait-Game
-    try { $got = $gate.WaitOne(5400000) } catch [Threading.AbandonedMutexException] { $got = $true }
-    if (!$got) { throw 'The engine queue did not move for 90 minutes.' }
+    try { $got = $gate.WaitOne(14400000) } catch [Threading.AbandonedMutexException] { $got = $true }
+    if (!$got) { throw 'The engine queue did not move for 4 hours.' }
     if (!(Find-Game)) { break }
     $gate.ReleaseMutex()
   }
-  try { Wait-Memory 8; & $Work } finally { $gate.ReleaseMutex(); $gate.Dispose() }
+  try { Wait-Room; Wait-Memory 8; & $Work } finally { $gate.ReleaseMutex(); $gate.Dispose() }
 }
 
 # Two background Blenders at most: three of them and the game do not fit in memory together.
