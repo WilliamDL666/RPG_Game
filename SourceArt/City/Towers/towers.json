@@ -1,0 +1,922 @@
+{
+ "SM_Tower_01": {
+  "width": 4200,
+  "depth": 3600,
+  "height": 23130,
+  "tip": 23525,
+  "about": "Glass office tower with fine silver fins, notched corners and a glass podium in stone frames",
+  "triangles": 45140,
+  "bounds": [
+   [
+    -2066.0,
+    -296.0,
+    0.0
+   ],
+   [
+    2066.0,
+    3566.0,
+    23524.8
+   ]
+  ],
+  "slots": {
+   "Glass": "Silver",
+   "Wall": "Limestone",
+   "Trim": "Granite",
+   "Metal": "Alu",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 3300.0,
+    "x0": -2060.0,
+    "x1": 2060.0,
+    "y0": 40.0,
+    "y1": 3560.0
+   },
+   {
+    "z": 22570.0,
+    "x0": -1700.0,
+    "x1": 1700.0,
+    "y0": 330.0,
+    "y1": 3270.0
+   },
+   {
+    "z": 23130.0,
+    "x0": -900.0,
+    "x1": 900.0,
+    "y0": 1000.0,
+    "y1": 2500.0
+   }
+  ]
+ },
+ "SM_Tower_02": {
+  "width": 4600,
+  "depth": 2800,
+  "height": 16220,
+  "tip": 17090,
+  "about": "Black steel and bronze glass slab on columns",
+  "triangles": 45452,
+  "bounds": [
+   [
+    -2300.0,
+    -114.0,
+    0.0
+   ],
+   [
+    2300.0,
+    2800.0,
+    17090.0
+   ]
+  ],
+  "slots": {
+   "Glass": "BronzeGlass",
+   "Trim": "Travertine",
+   "Metal": "BlackSteel",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 15580.0,
+    "x0": -2250.0,
+    "x1": 2250.0,
+    "y0": 60.0,
+    "y1": 2740.0
+   },
+   {
+    "z": 16220.0,
+    "x0": -1500.0,
+    "x1": 1500.0,
+    "y0": 760.0,
+    "y1": 2040.0
+   }
+  ]
+ },
+ "SM_Tower_03": {
+  "width": 4000,
+  "depth": 4000,
+  "height": 19860,
+  "tip": 24370,
+  "about": "Limestone tower of 1930 with setbacks, dark metal shafts and a lit lantern crown",
+  "triangles": 161048,
+  "bounds": [
+   [
+    -2014.0,
+    -145.0,
+    0.0
+   ],
+   [
+    2014.0,
+    4014.0,
+    24370.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Old",
+   "Wall": "Limestone",
+   "Trim": "LimestoneDark",
+   "Metal": "Bronze",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 6840.0,
+    "x0": -1970.0,
+    "x1": 1970.0,
+    "y0": 30.0,
+    "y1": 3970.0
+   },
+   {
+    "z": 11240.0,
+    "x0": -1610.0,
+    "x1": 1610.0,
+    "y0": 390.0,
+    "y1": 3610.0
+   },
+   {
+    "z": 16440.0,
+    "x0": -1270.0,
+    "x1": 1270.0,
+    "y0": 730.0,
+    "y1": 3270.0
+   },
+   {
+    "z": 19240.0,
+    "x0": -1010.0,
+    "x1": 1010.0,
+    "y0": 990.0,
+    "y1": 3010.0
+   },
+   {
+    "z": 19860.0,
+    "x0": -794.5,
+    "x1": 794.5,
+    "y0": 1205.5,
+    "y1": 2794.5
+   }
+  ]
+ },
+ "SM_Tower_04": {
+  "width": 3800,
+  "depth": 3800,
+  "height": 29444,
+  "tip": 30946,
+  "about": "Twisting glass tower with cut corners and a slanted top",
+  "triangles": 123424,
+  "bounds": [
+   [
+    -1922.0,
+    -356.0,
+    0.0
+   ],
+   [
+    1922.0,
+    3822.0,
+    30946.4
+   ]
+  ],
+  "slots": {
+   "Glass": "Blue",
+   "Wall": "Limestone",
+   "Metal": "Alu",
+   "Roof": "RoofPale",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 2360.0,
+    "x0": -1870.0,
+    "x1": 1870.0,
+    "y0": 30.0,
+    "y1": 3770.0
+   },
+   {
+    "z": 29443.6,
+    "x0": -1538.2,
+    "x1": 1538.2,
+    "y0": 361.8,
+    "y1": 3438.2
+   }
+  ]
+ },
+ "SM_Tower_05": {
+  "width": 2600,
+  "depth": 2600,
+  "height": 32640,
+  "tip": 33660,
+  "about": "Very slim residential tower: a deep concrete grid with open wind floors",
+  "triangles": 70666,
+  "bounds": [
+   [
+    -1275.0,
+    -296.0,
+    0.0
+   ],
+   [
+    1275.0,
+    2575.0,
+    33660.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Clear",
+   "Wall": "ConcreteWhite",
+   "Trim": "Limestone",
+   "Metal": "Bronze",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 2610.0,
+    "x0": -1270.0,
+    "x1": 1270.0,
+    "y0": 30.0,
+    "y1": 2570.0
+   },
+   {
+    "z": 21090.0,
+    "x0": -960.0,
+    "x1": 960.0,
+    "y0": 1876.0,
+    "y1": 2260.0
+   },
+   {
+    "z": 26865.0,
+    "x0": -960.0,
+    "x1": 960.0,
+    "y0": 1492.0,
+    "y1": 1876.0
+   },
+   {
+    "z": 32640.0,
+    "x0": -960.0,
+    "x1": 960.0,
+    "y0": 340.0,
+    "y1": 1492.0
+   }
+  ]
+ },
+ "SM_Tower_06": {
+  "width": 4400,
+  "depth": 4000,
+  "height": 21560,
+  "tip": 22750,
+  "about": "Stack of shifted glass boxes, each with its own skin, gardens on the ledges",
+  "triangles": 116286,
+  "bounds": [
+   [
+    -2204.0,
+    -276.0,
+    0.0
+   ],
+   [
+    2204.0,
+    4004.0,
+    22750.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Silver",
+   "Wall": "ConcreteWhite",
+   "Metal": "DarkMetal",
+   "Roof": "RoofPale",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 3600.0,
+    "x0": -2170.0,
+    "x1": 2170.0,
+    "y0": 30.0,
+    "y1": 3970.0
+   },
+   {
+    "z": 8060.0,
+    "x0": -1460.0,
+    "x1": 2170.0,
+    "y0": 360.0,
+    "y1": 3700.0
+   },
+   {
+    "z": 12920.0,
+    "x0": -2170.0,
+    "x1": 1180.0,
+    "y0": 560.0,
+    "y1": 3560.0
+   },
+   {
+    "z": 17380.0,
+    "x0": -900.0,
+    "x1": 1960.0,
+    "y0": 260.0,
+    "y1": 3180.0
+   },
+   {
+    "z": 21040.0,
+    "x0": -1720.0,
+    "x1": 860.0,
+    "y0": 820.0,
+    "y1": 3080.0
+   },
+   {
+    "z": 21560.0,
+    "x0": -1350.0,
+    "x1": 500.0,
+    "y0": 1300.0,
+    "y1": 2600.0
+   }
+  ]
+ },
+ "SM_Tower_07": {
+  "width": 3400,
+  "depth": 3000,
+  "height": 11480,
+  "tip": 12049,
+  "about": "Dark red brick and steel loft tower with water tanks",
+  "triangles": 66566,
+  "bounds": [
+   [
+    -1722.0,
+    -232.0,
+    0.0
+   ],
+   [
+    1722.0,
+    3022.0,
+    12048.7
+   ]
+  ],
+  "slots": {
+   "Glass": "Old",
+   "Wall": "BrickRed",
+   "Trim": "LimestoneDark",
+   "Metal": "BlackSteel",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 7520.0,
+    "x0": -1670.0,
+    "x1": 1670.0,
+    "y0": 30.0,
+    "y1": 2970.0
+   },
+   {
+    "z": 10720.0,
+    "x0": -1260.0,
+    "x1": 1260.0,
+    "y0": 330.0,
+    "y1": 2560.0
+   },
+   {
+    "z": 11480.0,
+    "x0": -900.0,
+    "x1": 500.0,
+    "y0": 700.0,
+    "y1": 2200.0
+   }
+  ]
+ },
+ "SM_Tower_08": {
+  "width": 3200,
+  "depth": 3000,
+  "height": 13321,
+  "tip": 13386,
+  "about": "Hotel with round corners: white bands, ribbon windows, roof bar",
+  "triangles": 75244,
+  "bounds": [
+   [
+    -1594.0,
+    -277.0,
+    0.0
+   ],
+   [
+    1594.0,
+    2984.0,
+    13386.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Smoke",
+   "Wall": "ConcreteWhite",
+   "Metal": "Brass",
+   "Roof": "RoofPale",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 12445.0,
+    "x0": -1372.5,
+    "x1": 1372.5,
+    "y0": 237.5,
+    "y1": 2762.5
+   },
+   {
+    "z": 12901.0,
+    "x0": -1260.0,
+    "x1": 1260.0,
+    "y0": 360.0,
+    "y1": 2360.0
+   },
+   {
+    "z": 13321.0,
+    "x0": -520.0,
+    "x1": 520.0,
+    "y0": 900.0,
+    "y1": 1800.0
+   }
+  ]
+ },
+ "SM_Tower_09": {
+  "width": 5000,
+  "depth": 3800,
+  "height": 13700,
+  "tip": 15010,
+  "about": "Brutalist concrete: deep cast windows, blind shafts, heavy crown",
+  "triangles": 64840,
+  "bounds": [
+   [
+    -2484.0,
+    -66.0,
+    0.0
+   ],
+   [
+    2484.0,
+    3744.0,
+    15010.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Smoke",
+   "Wall": "Concrete",
+   "Trim": "ConcreteDark",
+   "Metal": "DarkMetal",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 900.0,
+    "x0": -2470.0,
+    "x1": -1950.0,
+    "y0": 3200.0,
+    "y1": 3740.0
+   },
+   {
+    "z": 1300.0,
+    "x0": -2470.0,
+    "x1": -1950.0,
+    "y0": 60.0,
+    "y1": 700.0
+   },
+   {
+    "z": 1300.0,
+    "x0": -2470.0,
+    "x1": -1950.0,
+    "y0": 1900.0,
+    "y1": 2500.0
+   },
+   {
+    "z": 1300.0,
+    "x0": 1950.0,
+    "x1": 2470.0,
+    "y0": 3100.0,
+    "y1": 3740.0
+   },
+   {
+    "z": 1700.0,
+    "x0": 1950.0,
+    "x1": 2470.0,
+    "y0": 60.0,
+    "y1": 1800.0
+   },
+   {
+    "z": 12600.0,
+    "x0": -1950.0,
+    "x1": 1950.0,
+    "y0": 230.0,
+    "y1": 3570.0
+   },
+   {
+    "z": 12900.0,
+    "x0": -2470.0,
+    "x1": -1950.0,
+    "y0": 2500.0,
+    "y1": 3200.0
+   },
+   {
+    "z": 13120.0,
+    "x0": -1000.0,
+    "x1": 1000.0,
+    "y0": 1200.0,
+    "y1": 2600.0
+   },
+   {
+    "z": 13300.0,
+    "x0": 1950.0,
+    "x1": 2470.0,
+    "y0": 1800.0,
+    "y1": 3100.0
+   },
+   {
+    "z": 13700.0,
+    "x0": -2470.0,
+    "x1": -1950.0,
+    "y0": 700.0,
+    "y1": 1900.0
+   }
+  ]
+ },
+ "SM_Tower_10": {
+  "width": 3600,
+  "depth": 3400,
+  "height": 20580,
+  "tip": 21100,
+  "about": "Double-skinned green tower: white louvres outside, gardens cut into the corners",
+  "triangles": 122012,
+  "bounds": [
+   [
+    -1740.0,
+    -256.0,
+    0.0
+   ],
+   [
+    1740.0,
+    3340.0,
+    21100.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Green",
+   "Wall": "ConcreteWhite",
+   "Metal": "WhiteMetal",
+   "Roof": "RoofPale",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 4206.0,
+    "x0": 690.0,
+    "x1": 1690.0,
+    "y0": 110.0,
+    "y1": 1110.0
+   },
+   {
+    "z": 9006.0,
+    "x0": -1690.0,
+    "x1": -690.0,
+    "y0": 2290.0,
+    "y1": 3290.0
+   },
+   {
+    "z": 13806.0,
+    "x0": -1690.0,
+    "x1": -690.0,
+    "y0": 110.0,
+    "y1": 1110.0
+   },
+   {
+    "z": 18606.0,
+    "x0": 690.0,
+    "x1": 1690.0,
+    "y0": 2290.0,
+    "y1": 3290.0
+   },
+   {
+    "z": 20200.0,
+    "x0": -1690.0,
+    "x1": 1690.0,
+    "y0": 110.0,
+    "y1": 3290.0
+   },
+   {
+    "z": 20580.0,
+    "x0": -1500.0,
+    "x1": -850.0,
+    "y0": 1500.0,
+    "y1": 2700.0
+   }
+  ]
+ },
+ "SM_Mid_01": {
+  "width": 1200,
+  "depth": 2200,
+  "height": 3620,
+  "tip": 3829,
+  "about": "Nine-storey infill: white brick frame with a syncopated grid of large windows",
+  "triangles": 37978,
+  "bounds": [
+   [
+    -606.0,
+    -120.0,
+    0.0
+   ],
+   [
+    606.0,
+    2227.5,
+    3828.6
+   ]
+  ],
+  "slots": {
+   "Glass": "Clear",
+   "Wall": "BrickWhite",
+   "Metal": "BlackSteel",
+   "Roof": "RoofPale",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 3280.0,
+    "x0": -600.0,
+    "x1": 600.0,
+    "y0": 0.0,
+    "y1": 2200.0
+   },
+   {
+    "z": 3620.0,
+    "x0": -520.0,
+    "x1": 520.0,
+    "y0": 420.0,
+    "y1": 1500.0
+   }
+  ]
+ },
+ "SM_Mid_02": {
+  "width": 1800,
+  "depth": 2400,
+  "height": 5235,
+  "tip": 5630,
+  "about": "Fourteen-storey condominium: grey brick frame, glass corner, balconies",
+  "triangles": 44610,
+  "bounds": [
+   [
+    -909.0,
+    -150.0,
+    0.0
+   ],
+   [
+    916.0,
+    2427.5,
+    5629.8
+   ]
+  ],
+  "slots": {
+   "Glass": "Silver",
+   "Wall": "BrickGrey",
+   "Trim": "ConcreteWhite",
+   "Metal": "DarkMetal",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 4855.0,
+    "x0": -900.0,
+    "x1": 900.0,
+    "y0": 0.0,
+    "y1": 2400.0
+   },
+   {
+    "z": 5235.0,
+    "x0": -500.0,
+    "x1": 500.0,
+    "y0": 900.0,
+    "y1": 1700.0
+   }
+  ]
+ },
+ "SM_Mid_03": {
+  "width": 1500,
+  "depth": 2600,
+  "height": 2470,
+  "tip": 3262,
+  "about": "Six-storey cast-iron loft: columns, arched windows, bracketed cornice, fire escape",
+  "triangles": 34358,
+  "bounds": [
+   [
+    -850.0,
+    -105.0,
+    0.0
+   ],
+   [
+    850.0,
+    2608.0,
+    3262.3
+   ]
+  ],
+  "slots": {
+   "Glass": "Old",
+   "Wall": "IronCream",
+   "Trim": "BrickRed",
+   "Metal": "BlackSteel",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 2470.0,
+    "x0": -750.0,
+    "x1": 750.0,
+    "y0": 0.0,
+    "y1": 2600.0
+   }
+  ]
+ },
+ "SM_Mid_04": {
+  "width": 2000,
+  "depth": 2600,
+  "height": 6220,
+  "tip": 6985,
+  "about": "Sixteen-storey office house of 1915 in white glazed terracotta",
+  "triangles": 32652,
+  "bounds": [
+   [
+    -1138.0,
+    -138.0,
+    0.0
+   ],
+   [
+    1138.0,
+    2608.0,
+    6984.7
+   ]
+  ],
+  "slots": {
+   "Glass": "Old",
+   "Wall": "Terracotta",
+   "Trim": "BrickBuff",
+   "Metal": "GreenPaint",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 5760.0,
+    "x0": -1000.0,
+    "x1": 1000.0,
+    "y0": 0.0,
+    "y1": 2600.0
+   },
+   {
+    "z": 6220.0,
+    "x0": -560.0,
+    "x1": 420.0,
+    "y0": 1000.0,
+    "y1": 1800.0
+   }
+  ]
+ },
+ "SM_Mid_05": {
+  "width": 1400,
+  "depth": 2000,
+  "height": 4490,
+  "tip": 4555,
+  "about": "Twelve-storey boutique hotel in black metal with projecting brass window boxes",
+  "triangles": 39920,
+  "bounds": [
+   [
+    -704.0,
+    -236.0,
+    0.0
+   ],
+   [
+    704.0,
+    2027.5,
+    4555.0
+   ]
+  ],
+  "slots": {
+   "Glass": "Smoke",
+   "Wall": "DarkMetal",
+   "Trim": "BrickDark",
+   "Metal": "Brass",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 4150.0,
+    "x0": -700.0,
+    "x1": 700.0,
+    "y0": 0.0,
+    "y1": 2000.0
+   },
+   {
+    "z": 4490.0,
+    "x0": -400.0,
+    "x1": 400.0,
+    "y0": 1000.0,
+    "y1": 1700.0
+   }
+  ]
+ },
+ "SM_Mid_06": {
+  "width": 2200,
+  "depth": 2200,
+  "height": 3800,
+  "tip": 4675,
+  "about": "Ten-storey corner house in red brick and limestone; the corner at +X on the street is cut off",
+  "triangles": 39443,
+  "bounds": [
+   [
+    -1204.0,
+    -104.0,
+    0.0
+   ],
+   [
+    1204.0,
+    2304.0,
+    4674.7
+   ]
+  ],
+  "slots": {
+   "Glass": "Old",
+   "Wall": "BrickRed",
+   "Trim": "Limestone",
+   "Metal": "GreenPaint",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 3800.0,
+    "x0": -1100.0,
+    "x1": 680.0,
+    "y0": 0.0,
+    "y1": 2200.0
+   }
+  ]
+ },
+ "SM_Mid_07": {
+  "width": 1900,
+  "depth": 2400,
+  "height": 7340,
+  "tip": 7735,
+  "about": "Twenty-one-storey apartment house with rounded balconies running across the front",
+  "triangles": 49476,
+  "bounds": [
+   [
+    -954.0,
+    0.0,
+    0.0
+   ],
+   [
+    954.4,
+    2427.5,
+    7734.8
+   ]
+  ],
+  "slots": {
+   "Glass": "Blue",
+   "Wall": "ConcreteWhite",
+   "Metal": "Alu",
+   "Roof": "RoofPale",
+   "Leaf": "Leaf"
+  },
+  "roofs": [
+   {
+    "z": 6920.0,
+    "x0": -950.0,
+    "x1": 950.0,
+    "y0": 150.0,
+    "y1": 2400.0
+   },
+   {
+    "z": 7340.0,
+    "x0": -620.0,
+    "x1": 620.0,
+    "y0": 900.0,
+    "y1": 1900.0
+   }
+  ]
+ },
+ "SM_Mid_08": {
+  "width": 900,
+  "depth": 1600,
+  "height": 1730,
+  "tip": 2377,
+  "about": "Five-storey walk-up in buff brick with a fire escape and a painted tin cornice",
+  "triangles": 15520,
+  "bounds": [
+   [
+    -528.0,
+    -105.0,
+    0.0
+   ],
+   [
+    528.0,
+    1627.5,
+    2376.8
+   ]
+  ],
+  "slots": {
+   "Glass": "Old",
+   "Wall": "BrickBuff",
+   "Trim": "LimestoneDark",
+   "Metal": "BlackSteel",
+   "Roof": "RoofDark"
+  },
+  "roofs": [
+   {
+    "z": 1730.0,
+    "x0": -450.0,
+    "x1": 450.0,
+    "y0": 0.0,
+    "y1": 1600.0
+   }
+  ]
+ }
+}

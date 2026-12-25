@@ -1,0 +1,258 @@
+{
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_1": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_2": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_3": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_4": {
+  "front": [
+   0,
+   -1
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_6": {
+  "front": [
+   1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_8": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_9": {
+  "front": [
+   0,
+   1
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_10": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_11": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "tower"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_14": {
+  "front": [
+   0,
+   1
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_15": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_16": {
+  "front": [
+   0,
+   -1
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_17": {
+  "front": [
+   0,
+   1
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_18": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_21": {
+  "front": [
+   0,
+   1
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_22": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_23": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "tower"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_24": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_25": {
+  "front": [
+   1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_26": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office",
+  "shops": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_28": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_29": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_30": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_31": {
+  "front": [
+   0,
+   -1
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_32": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "tower"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_33": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "tower"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_34": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "tower"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_35": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_39": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "office",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_40": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_42": {
+  "front": [
+   0,
+   -1
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_43": {
+  "front": [
+   0,
+   -1
+  ],
+  "style": "office"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_44": {
+  "front": [
+   -1,
+   0
+  ],
+  "style": "tower"
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_45": {
+  "front": [
+   0,
+   1
+  ],
+  "style": "brick",
+  "shop": true
+ },
+ "/Game/NYC1950/Meshes/Buildings/Prefabs/SM_NYCB_46": {
+  "front": [
+   0,
+   -1
+  ],
+  "style": "brick"
+ }
+}
