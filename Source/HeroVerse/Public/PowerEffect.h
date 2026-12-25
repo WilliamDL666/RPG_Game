@@ -14,7 +14,7 @@ enum class EPowerEffect : uint8
 	Pull, Dash, Bind, Cocoon, WebField, Contact, Disc, Beam, Quake, Gravity,
 	Clock, Blink, Growth, Landing, Lift, Flight,
 	Swipe, Strike, KineticTrail, KineticImpact, Charge, Implode,
-	Bolt, Meteor, Blades, Aegis, Frost, SuitUp, Blast, Sparks, Billow, Burn
+	Bolt, Meteor, Blades, Aegis, Frost, SuitUp, Blast, Sparks, Burn
 };
 
 /** Colour of the simulated fire. */
@@ -60,8 +60,6 @@ public:
 	static APowerEffect* Blast(UWorld* World, const FVector& At, float Size, EBlastHue Hue = EBlastHue::Fire, bool bGround = true);
 	/** A shower of hot metal along Dir, with a puff of smoke. Size 1 is a heavy hit. */
 	static APowerEffect* Shower(UWorld* World, const FVector& At, const FVector& Dir, float Size);
-	/** Street dust thrown outwards from a point; hangs in the air long after the blow. Size is how far it gets, in cm. */
-	static APowerEffect* Billow(UWorld* World, const FVector& At, float Size, const FVector& Normal = FVector::UpVector);
 	/** Something burning: flames at Spot on Body (in its own space) that follow it, and a column of smoke left behind. Size is the flames' height in cm. */
 	static APowerEffect* Ablaze(AActor* What, USceneComponent* Body, const FVector& Spot, float Size, float Seconds);
 	/** The materials every effect needs, for loading them before the first cast. */
@@ -83,7 +81,6 @@ private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Surface;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Core;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Light;
-	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> EchoMats;
 	TWeakObjectPtr<AActor> Source;
 	TWeakObjectPtr<USceneComponent> Target;
 	EPowerEffect Mode = EPowerEffect::Pull;
@@ -114,14 +111,12 @@ private:
 	static APowerEffect* Loose(UWorld* World, const FVector& At, EPowerEffect Kind, float Seconds, float Size);
 	/** Hands the smoke this moment's sun, sky and the effect's own light. */
 	void LightSmoke();
-	void DrawBillow(struct FPowerCanvas& Canvas);
 	void DrawBurn(struct FPowerCanvas& Canvas);
 	void Burst(struct FPowerCanvas& Canvas, const FVector& At, float Size, float Q, EBlastHue Hue, bool bGround, int32 Seed);
 	void DrawSparks(struct FPowerCanvas& Canvas);
 	void DrawBlast(struct FPowerCanvas& Canvas);
 	void BuildFire(const struct FPowerCanvas& Canvas);
 	void Setup(UAnimSequence* Pose);
-	void Echoes(UAnimSequence* Pose);
 	void Glow(const FVector& At, FLinearColor Color, float Power, float Radius);
 	FVector Socket(FName Joint) const;
 	void Trail(struct FPowerCanvas& Canvas, int32 Index, FVector At, FVector Back, float Width, float Life, FLinearColor Tint);

@@ -6,7 +6,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
-#include "PowerEffect.h"
+#include "EnergyFx.h"
 
 void AHero_Prime::LaunchHeld(UPrimitiveComponent* Body,bool bSlam)
 {
@@ -60,7 +60,7 @@ void AHero_Prime::LaunchHeld(UPrimitiveComponent* Body,bool bSlam)
 	const FVector Ext=Body->Bounds.BoxExtent;
 	Shot.Radius=FMath::Clamp(float(FMath::Min(Ext.X,Ext.Y)),12.f,118.f);
 	Shot.Height=FMath::Clamp(float(Ext.Z),12.f,176.f);
-	Shot.Trail=APowerEffect::Play(EPowerEffect::KineticTrail,this,Start,0.f,Body,Direction,Shot.Radius);
+	Shot.Trail=AEnergyFx::Fling(this,Body,Direction,Shot.Radius);
 	AHeroFX::Sound(GetWorld(),Start,EHeroCue::Fling,bSlam?.80f:1.12f);
 	AddCameraShake(bSlam?3.5f:2.f);
 	UE_LOG(LogTemp,Log,TEXT("HeroVerse: kinetic release %s held=%s velocity=%s"),bSlam?TEXT("slam"):TEXT("throw"),*Held->GetName(),*Toss.ToString());
@@ -178,7 +178,7 @@ void AHero_Prime::KineticHit(FThrownObject& Shot,FVector Point,FVector Normal,AC
 		if(Dealt>0.f) {++Count; Total+=Dealt;}
 	}
 	ApplyRadialPush(Center,Range,880.f,.52f);
-	APowerEffect::Play(EPowerEffect::KineticImpact,this,Center,.77f,nullptr,Normal,Range);
+	AEnergyFx::Crash(this,Point,Normal,Range);
 	AHeroFX::Sound(GetWorld(),Center,EHeroCue::Rupture,Shot.bSlam?.91f:1.09f);
 	const float Distance=FVector::Dist(GetActorLocation(),Center);
 	AddCameraShake(7.f*FMath::Clamp(1.f-Distance/2400.f,.12f,1.f));

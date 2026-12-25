@@ -124,35 +124,6 @@ APowerEffect* APowerEffect::Blast(UWorld* World, const FVector& At, float Size, 
 	return Fx;
 }
 
-APowerEffect* APowerEffect::Billow(UWorld* World, const FVector& At, float Size, const FVector& Normal)
-{
-	APowerEffect* Fx = Loose(World, At, EPowerEffect::Billow, 3.f, Size);
-	if (!Fx) { return nullptr; }
-	Fx->Direction = Normal;
-	Fx->Setup(nullptr);
-	return Fx;
-}
-
-void APowerEffect::DrawBillow(FPowerCanvas& C)
-{
-	using namespace PowerArt;
-	const FVector P = C.Origin, N = Direction;
-	const FVector X = (N ^ FVector(.12, .99, .05)).GetSafeNormal(), Y = N ^ X;
-	const float Wave = 1.f - FMath::Pow(1.f - Clamp01(C.T / .75f), 2.6f);
-	// A wall of dirt driven outwards, a lower skirt behind it, and a column where the blow landed.
-	for (int32 I = 0; I < 30; ++I)
-	{
-		const int32 Ring = I < 16 ? 0 : I < 25 ? 1 : 2;
-		const float U = Clamp01(C.T / (1.3f + 1.1f * Rnd(I + Variant)));
-		if (U >= 1.f) { continue; }
-		const float D = Scale * (Ring == 0 ? .16f + .84f * Wave * (.86f + .2f * Rnd(I + 3)) : Ring == 1 ? .1f + .5f * Wave : .14f * Wave);
-		const float R = Scale * (Ring == 2 ? .24f + .16f * U : .13f + .2f * Wave + .07f * U) * (.8f + .45f * Rnd(I * 3 + Variant));
-		const FVector Way = Plane(I * (Ring ? 2.4f : .3927f) + .3f * Rnd(I + Variant), X, Y);
-		C.Puff(P + Way * D + N * (R * .5f + Scale * (Ring == 2 ? .3f : .1f) * U * (.5f + Rnd(I + 11))) + FVector(.3f, .16f, 0.f) * (Scale * .22f * U), R, .03f + .92f * FMath::Pow(U, .62f),
-			(Ring == 0 ? .8f : .42f) * (1.f - Ease((U - .1f) / .9f)), .5f + .34f * Rnd(I + 7), (Rnd(I + 9) - .5f) * .7f, I & 1);
-	}
-}
-
 void APowerEffect::DrawSparks(FPowerCanvas& C)
 {
 	using namespace PowerArt;

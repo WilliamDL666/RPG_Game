@@ -1,4 +1,5 @@
 #include "FiberLine.h"
+#include "EnergyFx.h"
 
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
@@ -351,7 +352,7 @@ void AFiberCast::TickPull(float Dt)
 		}
 		else { Prop->SetPhysicsLinearVelocity(Launch); Prop->AddAngularImpulseInDegrees((Up ^ Flat) * -160.f + Up * 60.f, NAME_None, true); }
 		for (int32 Id : C.Lines) { Loom->SetLoad(Id, 1.5f); Loom->Pluck(Id, 9.f); }
-		APowerEffect::Billow(World, Ground(Who ? static_cast<AActor*>(Who) : Hero.Get(), There + Up * 20.f), 80.f);
+		AEnergyFx::Dust(World, Ground(Who ? static_cast<AActor*>(Who) : Hero.Get(), There + Up * 20.f), 80.f);
 		AHeroFX::Sound(World, There, EHeroCue::Fling, 1.05f);
 		Hero->CameraKick(4.f);
 		if (AHeroCinema* Cam = AHeroCinema::Get(this)) { Cam->AddTrauma(0.22f); }
@@ -370,7 +371,7 @@ void AFiberCast::TickPull(float Dt)
 			{
 				const FVector Floor = Ground(Hero.Get(), There);
 				if (Who) { Who->GetCharacterMovement()->Velocity *= 0.22f; }
-				APowerEffect::Billow(World, Floor, 130.f);
+				AEnergyFx::Dust(World, Floor, 130.f);
 				AGroundScar::Leave(World, Floor + Up * 30.f, 95.f, 9.f, FLinearColor::Black);
 				AHeroCinema::Impact(this, Floor, 0.5f);
 				AHeroFX::Sound(World, Floor, EHeroCue::Drop, 1.25f);
@@ -451,7 +452,7 @@ void AFiberCast::TickDash(float Dt)
 		Step = 2;
 		bBraced = false;
 		const FVector Floor = Ground(Hero.Get(), Here);
-		if (Move->IsMovingOnGround()) { APowerEffect::Billow(World, Floor, 95.f); }
+		if (Move->IsMovingOnGround()) { AEnergyFx::Dust(World, Floor, 95.f); }
 		APowerEffect::Play(EPowerEffect::Dash, Hero.Get(), Here, 0.95f, Who ? Who->GetRootComponent() : nullptr);
 		AHeroFX::Sound(World, Here, EHeroCue::Swipe, 0.72f);
 		Hero->SetInvulnerable(0.7f);
@@ -500,7 +501,7 @@ void AFiberCast::TickDash(float Dt)
 				Hit.HitStop = 0.11f;
 				Who->ReceiveHit(Hit, Hero.Get());
 				APowerEffect::Shower(World, Point, Flat + Up * 0.45f, 0.75f);
-				APowerEffect::Billow(World, Ground(Hero.Get(), Aim), 190.f);
+				AEnergyFx::Dust(World, Ground(Hero.Get(), Aim), 190.f);
 				AHeroCinema::Impact(this, Point, 0.85f);
 				AHeroFX::Sound(World, Point, EHeroCue::Strike, 0.8f);
 				Hero->CameraKick(7.f);
@@ -765,7 +766,7 @@ void AFiberCast::TickBurst(float Dt)
 		{
 			ACombatCharacter* Who = C.Who.Get();
 			if (!Who || Who->IsMassive()) { continue; }
-			APowerEffect::Billow(World, Feet(Who), 95.f);
+			AEnergyFx::Dust(World, Feet(Who), 95.f);
 			Who->LaunchCharacter((Core - Who->GetActorLocation()).GetSafeNormal2D() * 900.f + Up * 780.f, true, true);
 		}
 	}
@@ -817,7 +818,7 @@ void AFiberCast::TickBurst(float Dt)
 		}
 		if (Snap) { Snap(); }
 		const FVector Floor = Ground(Hero.Get(), Core);
-		APowerEffect::Billow(World, Floor, 430.f);
+		AEnergyFx::Dust(World, Floor, 430.f);
 		AGroundScar::Leave(World, Floor + Up * 30.f, 300.f, 9.f, FLinearColor::Black);
 		AHeroCinema::Impact(this, Core, 1.25f);
 		AHeroFX::Sound(World, Core, EHeroCue::Rupture, 0.85f);

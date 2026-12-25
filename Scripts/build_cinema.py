@@ -5,18 +5,25 @@ M_Shard    broken rock      M_Ice  ice that bends the view  M_Lava              
 M_Shield   the hexagonal energy dome                      M_Scorch              glowing cracks, soot or frost on the ground
 M_Lens     screen: shock waves bend the picture, blur and colour fringes on impact
 
-Run in the editor's python commandlet:  HV_BATCH=build_cinema.py  (see import_batch.py)"""
+Run in the editor's python commandlet:  HV_BATCH=build_cinema.py  (see import_batch.py)
+HV_ONLY=M_Blaze,M_Lens saves only those and leaves the flipbooks alone."""
+import os
 import unreal
 
 mel, eal, tools = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary, unreal.AssetToolsHelpers.get_asset_tools()
 FOLDER, P = "/Game/HeroVerse/Cinema", unreal.MaterialProperty
 NIGHT = unreal.load_asset("/Game/City/MPC_City")
 
+ONLY = set(filter(None, os.environ.get("HV_ONLY", "").split(",")))
+
 # Flipbooks from Scripts/blender_sim_fx.py and pack_fx.py. A and B hold heat, light from five sides and opacity; M the motion between frames.
 BOOKS = {}
 for book in ("Blast", "Flame", "Dust"):
     for part in "ABM":
         name = "T_%s_%s" % (book, part)
+        if ONLY:
+            BOOKS[book[0] + part] = unreal.load_asset(FOLDER + "/" + name)
+            continue
         task = unreal.AssetImportTask()
         for k, v in dict(filename="E:/RPG/SourceArt/FX/%s.png" % name, destination_path=FOLDER, destination_name=name, automated=True, replace_existing=True, save=False).items():
             task.set_editor_property(k, v)
@@ -88,6 +95,7 @@ class Mat:
         return self.node("CollectionParameter", collection=NIGHT, parameter_name="Night")
 
     def done(self):
+        if ONLY and self.name not in ONLY: return
         mel.recompile_material(self.m)
         eal.save_loaded_asset(self.m)
         unreal.log("HeroVerse: built " + self.name)
@@ -140,9 +148,11 @@ X *= Extra.x;
 float3 lamp = LampAt.xyz - WP; float away = length(lamp); lamp /= max(away, 1);
 float reach = pow(saturate(1 - pow(away / max(LampAt.w, 1), 2)), 2);
 float open = a.g * 0.5 + b.b * 0.22 + (a.b + b.r) * 0.14;
-float3 light = SunCol.rgb * F.side(float3(dot(SunDir.xyz, X), dot(SunDir.xyz, Y), dot(SunDir.xyz, Z)), a, b) + SkyCol.rgb * open;
+float3 light = SunCol.rgb * F.side(float3(dot(SunDir.xyz, X), dot(SunDir.xyz, Y), dot(SunDir.xyz, Z)), a, b);
+// Between houses and lamps the street is never darker than this to the eye: without it smoke is ink at dusk and at night.
+light += max(SkyCol.rgb, Ex * float3(0.90, 0.83, 0.77)) * open;
 light += Ex * (LampCol.rgb * (F.side(float3(dot(lamp, X), dot(lamp, Y), dot(lamp, Z)), a, b) * 0.85 + 0.15 * open) * reach + float3(0.05, 0.065, 0.09) * open);
-float3 albedo = V.b < 0.85 ? lerp(float3(0.030, 0.026, 0.024), float3(0.235, 0.198, 0.160), V.b / 0.85) : lerp(float3(0.235, 0.198, 0.160), float3(0.56, 0.62, 0.68), (V.b - 0.85) / 0.15);
+float3 albedo = V.b < 0.85 ? lerp(float3(0.060, 0.053, 0.048), float3(0.235, 0.198, 0.160), V.b / 0.85) : lerp(float3(0.235, 0.198, 0.160), float3(0.56, 0.62, 0.68), (V.b - 0.85) / 0.15);
 return float4((c * Ex + albedo * light * alpha) * soft, alpha * soft);""",
     UV=m.node("TextureCoordinate"), Turn=m.node("TextureCoordinate", coordinate_index=1), Extra=m.node("TextureCoordinate", coordinate_index=2),
     V=m.vertex(), Near=m.node("PixelDepth"), Far=m.node("SceneDepth"), WP=m.node("WorldPosition"),

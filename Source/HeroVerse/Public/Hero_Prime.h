@@ -4,7 +4,8 @@
 #include "Hero_Swinger.h"
 #include "Hero_Prime.generated.h"
 
-class AHeroShield;
+class AEnergyDisc;
+class AEnergyFx;
 class APowerEffect;
 
 /**
@@ -68,7 +69,7 @@ private:
 	struct FThrownObject
 	{
 		TWeakObjectPtr<UPrimitiveComponent> Body;
-		TWeakObjectPtr<APowerEffect> Trail;
+		TWeakObjectPtr<AEnergyFx> Trail;
 		FVector Previous;
 		FVector Aim;
 		float Radius=0.f;
@@ -124,7 +125,11 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Casts;
 	TWeakObjectPtr<UPrimitiveComponent> HeldBody;
 	TWeakObjectPtr<ACombatCharacter> HeldEnemy;
-	TWeakObjectPtr<APowerEffect> LiftAura;
+	TWeakObjectPtr<AEnergyFx> LiftAura;
+	FVector HoldVelocity = FVector::ZeroVector;
+	/** Seconds left of the repulsor's kick through the body. */
+	float Recoil = 0.f;
+	void PoseRecoil(float Dt);
 	TWeakObjectPtr<APowerEffect> FlightWake;
 	TWeakObjectPtr<APowerEffect> WellAura;
 	float HoldTime = 0.f;
@@ -140,5 +145,5 @@ private:
 	FVector WellCenter = FVector::ZeroVector;
 
 	UPROPERTY()
-	TObjectPtr<AHeroShield> Disc;
+	TObjectPtr<AEnergyDisc> Disc;
 };

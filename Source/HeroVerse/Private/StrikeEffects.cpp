@@ -10,25 +10,6 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 	using namespace PowerArt;
 	const FVector P=C.Origin;
 	const float T=C.T;
-	if(Mode==EPowerEffect::Charge)
-	{
-		const FVector Palm=Socket(TEXT("hand_r"));
-		const FLinearColor Hue=Scale>0.f ? Ice:Gold;
-		const float K=Ease(T/.18f);
-		for(int32 I=0;I<11;I++)
-		{
-			const FVector V=(Circle(2.4f*I)+Up*(Rnd(I)*2.f-1.f)).GetSafeNormal();
-			auto Inward=[&](float U)
-			{
-				const float X=FMath::Max(0.f,1.f-K+.41f*U);
-				return Palm+V.RotateAngleAxis(X*120.,Direction)*(X*(42.f+72.f*Rnd(I)));
-			};
-			C.Curve(10,2.8f,Hue,.93f,Inward,.87f);
-		}
-		C.Flare(Palm,34.f+K*52.f,Hue,.95f);
-		Glow(Palm,Hue,2.6f*K,205.f);
-		return;
-	}
 	if(Mode==EPowerEffect::Implode) {DrawRupture(C); return;}
 	if(Mode==EPowerEffect::Swipe)
 	{
@@ -52,72 +33,6 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 			C.Curve(Path.Num()*3,3.9f*Scale,Ice,.74f,Bend,.87f);
 		}
 		if(T<.18f && !bEnding) {C.Flare(Joint,22.f*Scale,Ice,.55f);}
-		return;
-	}
-	if(Mode==EPowerEffect::KineticTrail)
-	{
-		if(!Target.IsValid() || !Source.IsValid()) {Finish(); return;}
-		const FVector A=Target->Bounds.Origin;
-		Trail(C,0,A,-EndPoint*88,Scale*.41f,.224f,Jade);
-		if(bEnding) {return;}
-		const FVector Axis=(EndPoint^Up).GetSafeNormal(SMALL_NUMBER,C.Right);
-		const FVector Other=Axis^EndPoint;
-		for(int32 I=0;I<9;I++)
-		{
-			C.Curve(16,2.4f+3.1f*Rnd(I),I%3?Jade:Ice,.85f,[&](float U){
-				const FVector V=Plane(I*2.4f+U*1.4f+T*8.f,Axis,Other);
-				return A+V*(Scale*(1.12f+.44f*U))-EndPoint*(U*(110.f+Rnd(I)*195.f));
-			},.91f);
-		}
-		C.Flare(A,Scale*1.74f,Jade,.49f);
-		Glow(A,Jade,2.4f,240.f);
-		return;
-	}
-	if(Mode==EPowerEffect::KineticImpact)
-	{
-		const FVector N=EndPoint.GetSafeNormal(SMALL_NUMBER,Up);
-		const FVector X=(N^Up).GetSafeNormal(SMALL_NUMBER,FVector::ForwardVector),Y=N^X;
-		const float Burst=1.f-FMath::Pow(1.f-Clamp01(T/.46f),3.f);
-		const float Heat=1.f-Ease(T/.32f);
-		const float Surge=1.f-Ease((T-.18f)/.42f);
-		C.Flare(P,161.f,Jade,Heat*.78f);
-		C.Flare(P,259.f,Ice,Heat*.81f,.18f);
-		C.Glint(P,67.f,Silk,Heat);
-		if(!bMarked)
-		{
-			bMarked=true;
-			AGroundScar::Leave(GetWorld(),P,Scale*.75f,11.f,FLinearColor(.1f,1.f,.5f),false,N);
-			AHeroCinema::Impact(this,P,1.1f);
-			Billow(GetWorld(),P,Scale*1.15f,N);
-		}
-		C.Streak(P,900.f,Jade,Heat);
-		C.Embers(P,52,1500.f,T,FLinearColor(.5f,1.f,.7f),N*.7f,P.Z-15.f,4,.75f);
-		for(int32 I=0;I<15;I++)
-		{
-			const float Angle=2.f*PI*I/15.f;
-			const FVector V=Plane(Angle,X,Y);
-			const float Speed=.67f+.32f*Rnd(3*I);
-			const FVector Base=P+V*(Scale*Burst*Speed);
-			C.Curve(13,I%2?9.f:5.6f,Jade,Surge*.84f,[&](float U){
-				const float A=Angle+.36f*U;
-				const FVector L=Plane(A,X,Y);
-				return P+L*(Scale*Burst*(1.f-.115f*FMath::Sin(U*3.14f+I)) )+N*(19.f+13.f*FMath::Sin(I+U*7.f));
-			},.8f);
-			const FVector Top=P+V*(Burst*Speed*181.f)+N*(Burst*(70.f+167.f*Rnd(I)));
-			C.Curve(8,I%3?6.f:13.f,I%4?Jade:Silk,Heat,[&](float U){
-				return FMath::Lerp(P,Top,U)+V*(38.f*U*(1.f-U));
-			},.98f);
-			C.Flow(15,24.f,Jade,.55f*Surge,[&](float U){
-				return P+Plane(Angle+U*.54f,X,Y)*(Scale*Burst*(.88f+.08f*U))+N*(6.f+16.f*U);
-			});
-			for(int32 J=0;J<4;J++)
-			{
-				const float F=Clamp01(T/(.42f+.39f*Rnd(4*I+J)));
-				const FVector Pos=P+V*(Scale*F*(.41f+.53f*Rnd(I*5+J)))+N*(F*(1.f-F)*(233.f+Rnd(I+J)*531.f));
-				C.Chip(Pos,5.4f+16.f*Rnd(3*I+J),F*9+J+I,J?Rock:Jade,(1.f-F)*.95f,!J);
-			}
-		}
-		Glow(P+N*63,Jade,9.f*Surge,Scale*2.f);
 		return;
 	}
 	if(Mode==EPowerEffect::Strike)

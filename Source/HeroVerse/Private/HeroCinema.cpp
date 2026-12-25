@@ -370,30 +370,27 @@ void AHeroCinema::ApplyCameraModifiers(float DeltaTime, FMinimalViewInfo& View)
 
 void AHeroCinema::Grade(const FMinimalViewInfo& View)
 {
-	// Cool shadows against warm highlights, a firm curve, grain and a soft vignette: a modern film print.
+	// The lens and the film base. Colour, exposure and bloom belong to the hour of the day: see ACityClock::ApplyLens.
 	FPostProcessSettings Post;
-	Post.bOverride_ColorContrast = Post.bOverride_ColorSaturation = true;
-	Post.ColorContrast = FVector4(1.03f, 1.03f, 1.03f, 1.f);
-	Post.ColorSaturation = FVector4(0.97f, 0.97f, 0.97f, 1.f);
-	Post.bOverride_ColorGainShadows = Post.bOverride_ColorGainMidtones = Post.bOverride_ColorGainHighlights = true;
-	Post.ColorGainShadows = FVector4(1.02f, 1.12f, 1.26f, 1.f);
-	Post.ColorGainMidtones = FVector4(1.02f, 1.f, 0.975f, 1.f);
-	Post.ColorGainHighlights = FVector4(1.05f, 1.f, 0.93f, 1.f);
 	Post.bOverride_VignetteIntensity = true;
-	Post.VignetteIntensity = 0.46f + 0.25f * Bars;
-	Post.bOverride_FilmGrainIntensity = Post.bOverride_FilmGrainTexelSize = true;
-	Post.FilmGrainIntensity = 0.16f;
-	Post.FilmGrainTexelSize = 1.1f;
-	Post.bOverride_SceneFringeIntensity = true;
-	Post.SceneFringeIntensity = 0.18f;
+	Post.VignetteIntensity = 0.28f + 0.35f * Bars;
+	// Grain sits in the middle tones and stays out of the sky and the lights.
+	Post.bOverride_FilmGrainIntensity = Post.bOverride_FilmGrainTexelSize = Post.bOverride_FilmGrainIntensityHighlights = true;
+	Post.FilmGrainIntensity = 0.17f;
+	Post.FilmGrainIntensityHighlights = 0.35f;
+	Post.FilmGrainTexelSize = 1.25f;
+	// The corners of an anamorphic lens split colour a little; the middle is clean.
+	Post.bOverride_SceneFringeIntensity = Post.bOverride_ChromaticAberrationStartOffset = true;
+	Post.SceneFringeIntensity = 0.06f;
+	Post.ChromaticAberrationStartOffset = 0.45f;
 	Post.bOverride_MotionBlurAmount = Post.bOverride_MotionBlurMax = true;
 	// A camera swinging in or out of a shot would smear the whole street.
 	Post.MotionBlurAmount = 0.42f * (1.f - 0.85f * Glide) * (1.f - Calm);
 	Calm = 0.f;
 	Post.MotionBlurMax = 3.5f;
-	Post.bOverride_LensFlareIntensity = Post.bOverride_LensFlareThreshold = true;
-	Post.LensFlareIntensity = 0.32f;
-	Post.LensFlareThreshold = 9.f;
+	// No ghosts: every sign in the street left coloured discs on the road.
+	Post.bOverride_LensFlareIntensity = true;
+	Post.LensFlareIntensity = 0.f;
 	// The iris closes slowly on a fireball, which would otherwise leave the street dark behind it. Daylight still gets the usual speed.
 	Post.bOverride_AutoExposureSpeedUp = Bars > 0.01f || FPlatformTime::Seconds() - HeatSeen < 1.0;
 	Post.AutoExposureSpeedUp = 0.8f;

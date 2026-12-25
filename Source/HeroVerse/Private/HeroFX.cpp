@@ -5,6 +5,7 @@
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 #include "HeroSettings.h"
+#include "EnergyFx.h"
 #include "PowerEffect.h"
 #include "Sound/SoundWave.h"
 
@@ -52,6 +53,7 @@ TArray<UObject*> AHeroFX::Warm(UWorld* World, const FVector& Hidden)
 	for (UMaterialInterface* Look : APowerEffect::Materials()) { Kept.Add(Look); }
 	Kept.Remove(nullptr);
 	APowerEffect::Blast(World, Hidden, 100.f);
+	AEnergyFx::Warm(World);
 	return Kept;
 }
 
@@ -100,18 +102,8 @@ void AHeroFX::SpawnBeam(UWorld* World, const FVector& Start, const FVector& End,
 
 void AHeroFX::SpawnShockwave(UWorld* World, const FVector& Center, float Size, const FLinearColor& Color, float Seconds)
 {
-	Pattern(World,Center+FVector(0,0,14),Size,Color,Seconds,EPowerShape::Wave);
-	if(Size<300.f || !World) {return;}
-	// Most of what a shock wave shows is the dirt it lifts. One cloud is enough when several waves start together.
-	static double LastTime=-1.;
-	static FVector LastAt=FVector::ZeroVector;
-	const double Now=World->GetTimeSeconds();
-	if(Now>=LastTime && Now-LastTime<.25 && FVector::DistSquared(LastAt,Center)<FMath::Square(600.)) {return;}
-	FHitResult Floor;
-	if(!World->LineTraceSingleByChannel(Floor,Center+FVector(0,0,40),Center-FVector(0,0,190),ECC_WorldStatic)) {return;}
-	LastTime=Now;
-	LastAt=Center;
-	APowerEffect::Billow(World,Floor.ImpactPoint,FMath::Min(Size*.8f,700.f),Floor.ImpactNormal);
+	// What a pressure wave shows is the air it bends and the dirt it pushes; it has no colour of its own.
+	AEnergyFx::Front(World, Center, Size);
 }
 
 void AHeroFX::Tick(float DeltaSeconds)

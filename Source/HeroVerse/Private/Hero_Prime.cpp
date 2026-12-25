@@ -8,9 +8,10 @@
 #include "FluidMesh.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
+#include "EnergyDisc.h"
+#include "EnergyFx.h"
 #include "PowerEffect.h"
 #include "HeroPlayerController.h"
-#include "HeroShield.h"
 #include "TimeStop.h"
 
 AHero_Prime::AHero_Prime()
@@ -125,12 +126,8 @@ void AHero_Prime::BeginPlay()
 
 	FActorSpawnParameters Params;
 	Params.Owner = this;
-	Disc = GetWorld()->SpawnActor<AHeroShield>(AHeroShield::StaticClass(), GetActorTransform(), Params);
-	if (Disc)
-	{
-		Disc->Stow(this);
-		Disc->SetActorHiddenInGame(true);
-	}
+	Disc = GetWorld()->SpawnActor<AEnergyDisc>(AEnergyDisc::StaticClass(), GetActorTransform(), Params);
+	if (Disc) { Disc->Stow(this); }
 }
 
 void AHero_Prime::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -152,11 +149,6 @@ void AHero_Prime::Tick(float DeltaSeconds)
 	else { Super::Tick(DeltaSeconds); }
 	TickPowers(DeltaSeconds);
 	AdvanceStrike(DeltaSeconds);
-	// The disc is an energy construct: it only exists while it's in the air.
-	if (Disc)
-	{
-		Disc->SetActorHiddenInGame(Disc->IsHeld());
-	}
 }
 
 void AHero_Prime::PlayTransformIn(int32 FromForm)
@@ -273,7 +265,7 @@ bool AHero_Prime::ExecutePower(int32 Slot)
 		}
 		GetCharacterMovement()->Velocity = Dir * 900.f;
 		SetInvulnerable(0.3f);
-		APowerEffect::Play(EPowerEffect::Blink,this,From,.64f,nullptr,GetActorLocation(),1.f,Casts[Blink]);
+		AEnergyFx::Blink(this,From,GetActorLocation());
 		return true;
 	}
 
@@ -298,8 +290,6 @@ void AHero_Prime::ReleaseCast(int32 Slot)
 		TArray<ACombatCharacter*> Targets = HeroCombat::FindEnemies(this, GetActorLocation(), Disc->MaxDistance, GetControlRotation().Vector(), 0.6f);
 		Targets.SetNum(FMath::Min(Targets.Num(), 3));
 		const FVector Aim = Targets.Num() > 0 ? Targets[0]->GetActorLocation() : GetAimPoint(Disc->MaxDistance);
-		Disc->SetActorLocation(Origin);
-		Disc->SetActorHiddenInGame(false);
 		Disc->Throw(Aim - Origin, Targets, 18.f * AttackPower);
 		break;
 	}
@@ -312,7 +302,7 @@ void AHero_Prime::ReleaseCast(int32 Slot)
 	{
 		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		HitArea(Feet, 650.f, 22.f, 900.f, 500.f, 0.9f);
-		APowerEffect::Play(EPowerEffect::Quake,this,Feet,1.06f);
+		AEnergyFx::Quake(this,Feet,1.f);
 		AddCameraShake(10.f);
 		break;
 	}
@@ -323,17 +313,29 @@ void AHero_Prime::ReleaseCast(int32 Slot)
 		const FVector Target = GetAimPoint(5000.f);
 		const FVector Dir = (Target - Palm).GetSafeNormal();
 		SetActorRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
-		FVector Contact=Target;
+		FHitResult Seen;
+		GetAimPoint(5000.f,&Seen);
+		FVector Contact=Target, Facing=Seen.bBlockingHit ? FVector(Seen.ImpactNormal) : -Dir;
+		USceneComponent* Struck=Seen.bBlockingHit && Seen.GetComponent() && Seen.GetComponent()->Mobility==EComponentMobility::Movable ? Seen.GetComponent() : nullptr;
 		bool bHit=FVector::DistSquared(Palm,Target)<FMath::Square(4820.f);
 		if (ACombatCharacter* Enemy = HeroCombat::TraceEnemy(this, Palm, Target + Dir * 50.f, 60.f))
 		{
 			FCombatHit Shot = MakeHit(18.f, 0.5f);
 			Shot.Knockback = Dir.GetSafeNormal2D() * 700.f + FVector(0.f, 0.f, 200.f);
 			Enemy->ReceiveHit(Shot, this);
-			Contact=Enemy->GetActorLocation()+FVector(0,0,24);
+			// On the chest plate, not in the middle of the body.
+			Contact=Enemy->GetActorLocation()+FVector(0,0,30)-Dir*19.;
+			Facing=(FVector(0,0,.12)-Dir).GetSafeNormal();
+			Struck=Enemy->GetMesh();
 			bHit=true;
 		}
-		APowerEffect::Play(EPowerEffect::Beam,this,Palm,.32f,nullptr,Contact,bHit ? 1.f : 0.f);
+		AEnergyFx::Beam(this,Contact,Facing,Struck,bHit);
+		// The shot pushes back.
+		if (!bInFlight) { Recoil=.46f; }
+		GetCharacterMovement()->Velocity-=Dir.GetSafeNormal2D()*(GetCharacterMovement()->IsMovingOnGround() ? 300. : 520.);
+		AddCameraShake(6.f);
+		ZoomPulse=1.f;
+		ZoomPeak=7.f;
 		ApplyRadialPush(Target, 220.f, 900.f);
 		break;
 	}

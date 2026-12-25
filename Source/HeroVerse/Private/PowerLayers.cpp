@@ -44,89 +44,6 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 		}
 		return;
 	}
-	if(Mode==EPowerEffect::Beam)
-	{
-		const FVector Hand=Socket(TEXT("hand_r"));
-		const FVector Tip=FMath::Lerp(Hand,EndPoint,Ease(T/.054f));
-		const FVector Fwd=(Tip-Hand).GetSafeNormal(),Y=(Up^Fwd).GetSafeNormal(SMALL_NUMBER,C.Right),Z=Fwd^Y;
-		const float Amp=.88f+.11f*FMath::Sin(T*111);
-		C.Flow(30,58.f,Azure,.8f*Amp,[&](float U){return FMath::Lerp(Hand,Tip,U);},.02f);
-		C.Flare(Hand,72.f,Ice,.91f);
-		C.Thread(Hand,Tip,34.f,Azure,.5f*Amp);
-		C.Thread(Hand,Tip,15.f,Ice,Amp);
-		C.Thread(Hand,Tip,6.f,FLinearColor::White,.95f);
-		for(int32 I=0;I<3;I++)
-		{
-			C.Curve(90,2.8f,I?Azure:Ice,.84f,[&](float U)
-			{
-				return FMath::Lerp(Hand,Tip,U)+Plane(U*27.f+I*2.0944f-T*46.f,Y,Z)*(14.f*FMath::Sin(PI*U)+4.f);
-			});
-		}
-		C.Glint(Hand,38.f,Ice,Amp);
-		C.Streak(Hand,300.f,Azure,.8f*Amp);
-		if(Scale>0.f)
-		{
-			C.Flare(Tip-Fwd*18,113.f,Azure,.84f);
-			C.Flare(Tip-Fwd*23,158.f,Ice,.94f,.25f);
-			C.Glint(Tip,48.f,Ice,Amp);
-			C.Embers(EndPoint,44,1250.f,T,Sun,-Fwd*1.1f,EndPoint.Z-400.f,5,.7f);
-			C.Streak(Tip-Fwd*20,560.f,Azure,Amp);
-			if(!bMarked)
-			{
-				bMarked=true;
-				Blast(GetWorld(),EndPoint-Fwd*24,120.f,EBlastHue::Blue,false);
-				AGroundScar::Leave(GetWorld(),EndPoint,120.f,9.f,FLinearColor(.15f,.55f,1.f),false,-Fwd);
-				AHeroCinema::Impact(this,EndPoint,.6f);
-			}
-			Glow(Tip-Fwd*46,Azure,7.f,560.f);
-		}
-		else {Glow(Hand,Azure,3.6f,240.f);}
-		return;
-	}
-	if(Mode==EPowerEffect::Quake)
-	{
-		const float Wave=1.f-FMath::Square(1.f-Clamp01(T/.52f));
-		const float Force=1.f-Ease((T-.26f)/.39f);
-		const float D=Wave*650.f*Scale;
-		const FVector At=P+Up*6;
-		if(!bMarked)
-		{
-			bMarked=true;
-			AGroundScar::Leave(GetWorld(),P+Up*20,430.f*Scale,10.f,FLinearColor(.05f,1.f,.7f));
-			AHeroCinema::Impact(this,P+Up*50,1.15f*Scale);
-			Billow(GetWorld(),P,720.f*Scale);
-		}
-		// The street does the talking: a pressure front, a wall of dust, slabs torn loose. The energy only shows in the cracks.
-		const FLinearColor Hot(.16f,1.f,.74f);
-		C.Flare(P+Up*50,210.f*Scale,Hot,.55f*(1.f-Ease(T/.11f)));
-		C.Streak(P+Up*50,700.f*Scale,Hot,.45f*(1.f-Ease(T/.18f)));
-		C.Embers(At+Up*20,54,1500.f*Scale,T,FLinearColor(1.f,.72f,.4f),Up*.5f,P.Z+3.f,3,1.05f);
-		TArray<FVector> Split,Spur;
-		for(int32 I=0;I<17;I++)
-		{
-			const float A=2.f*PI*(I+.4f*Rnd(I))/17.f, Reach=D*(.35f+.62f*Rnd(I*3));
-			FPowerCanvas::Fork(Split,At,At+Circle(A)*Reach,.07f,I*5+2,5,0);
-			for(FVector& Q:Split) {Q.Z=At.Z;}
-			C.Arc(Split,3.4f,Hot,.8f*Force,.8f);
-			if(I%2)
-			{
-				const int32 K=10+I%7;
-				FPowerCanvas::Fork(Spur,Split[K],Split[K]+Circle(A+(I%4==1?.7f:-.7f))*(Reach*.35f),.09f,I*7+1,4,0);
-				for(FVector& Q:Spur) {Q.Z=At.Z;}
-				C.Arc(Spur,2.4f,Hot,.6f*Force,.9f);
-			}
-		}
-		for(int32 I=1;I<=120;++I)
-		{
-			const float U=Clamp01((T-Rnd(I)*.1f)/(.6f+.45f*Rnd(3*I)));
-			if(U<=0.f || U>=1.f) {continue;}
-			const bool bSlab=I%9==0;
-			const FVector Q=At+Circle(2.4f*I)*(((120.f+400.f*Rnd(I))*Wave+149.f*U)*Scale)+Up*(U*(1.f-U)*(120.f+(bSlab?330.f:650.f)*Rnd(I+32))*Scale);
-			C.Rock(Q,(bSlab?19.f+15.f*Rnd(I+6):2.f+9.f*FMath::Square(Rnd(I+6)))*(.4f+.6f*Scale)*(1.f-Ease((U-.85f)/.15f)),I,U*(bSlab?2.5f:9.f));
-		}
-		Glow(At+Up*110,Hot,1.1f*Force,850.f*Scale);
-		return;
-	}
 
 	DrawWell(C);
 }
@@ -135,47 +52,6 @@ void APowerEffect::DrawMotion(FPowerCanvas& C)
 {
 	using namespace PowerArt;
 	const float T=C.T;
-	if(Mode==EPowerEffect::Lift)
-	{
-		if(Target.IsValid() && !bEnding) { EndPoint=Target->Bounds.Origin; }
-		else {Finish();}
-		const FVector At=EndPoint;
-		const FVector Hand=Socket(TEXT("hand_r"));
-		const FVector Fwd=(At-Hand).GetSafeNormal();
-		const FVector Y=(Up^Fwd).GetSafeNormal(SMALL_NUMBER,C.Right);
-		const float Radius=FMath::Clamp(Scale,52.f,156.f)*(.86f+.14f*Ease(T/.41f));
-		const FVector Axis=Fwd.RotateAngleAxis(37,Y);
-		const float Pulse=.73f+.21f*FMath::Sin(T*6.5f);
-		for(int32 I=-1;I<=1;I++)
-		{
-			const FVector Tip=At+Y*Radius*.71*I-Fwd*Radius*.56;
-			C.Curve(29,I?2.3f:3.9f,Jade,.57f+Pulse*.34f,[&](float U)
-			{
-				const float Sweep=4.f*U*(1.f-U);
-				return FMath::Lerp(Hand,Tip,U)+Sweep*(Y*(I*36.f+7.f*FMath::Sin(6.f*U+T*4.1f))+Up*(I*16.f-24.f));
-			});
-			C.Curve(44,4.1f,I?Jade:Ice,.86f,[&](float U)
-			{
-				const FVector Radial=Plane(T*3.3f+I*2.094f-3.86f*U,Y,Axis);
-				return At+Radial*(Radius*(1.18f+.095f*I))+Up*(Radius*(.22f*I+.19f*U));
-			},.91f);
-		}
-		for(int32 I=1;I<=36;I++)
-		{
-			const float U=FMath::Frac(Rnd(I)+T*(.62f+.73f*Rnd(I*3)));
-			const FVector Q=At+Circle(I*2.4f+T)*((1.64f-.55f*U)*Radius)+Up*((U*2.4f-1.55f)*Radius);
-			if(I%4==0){C.Chip(Q,5.f+4.f*Rnd(I),I+4.f*T,Rock,.87f);}
-			else {C.Thread(Q,Q-Up*(11.f+18.f*Rnd(I)),2.7f,Jade,(1.f-U)*.92f,.88f);}
-		}
-		C.Flare(Hand,48.f,Jade,.77f);
-		C.Flow(54,17.f,Jade,.71f,[&](float U){
-			return At+Plane(3.3f*T-5.7f*U,Y,Axis)*(Radius*1.26f)+Up*(Radius*(U-.5f)*.74f);
-		});
-		C.Glint(Hand,22.f,Jade,.93f);
-		C.Glint(At-Fwd*Radius,32.f,Jade,Pulse);
-		Glow(At-Fwd*Radius,Jade,2.4f+Pulse,298.f);
-		return;
-	}
 	const FVector Velocity=Source->GetVelocity();
 	const FVector Back=(-Velocity-Up*372).GetSafeNormal(SMALL_NUMBER,-Up);
 	const float Fast=Clamp01(Velocity.Size()/1750.f);
@@ -259,45 +135,6 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 		Glow(At,Ice,1.2f,480.f);
 		return;
 	}
-	if(Mode==EPowerEffect::Blink)
-	{
-		if(!bMarked) { bMarked=true; AHeroCinema::Impact(this,P,.4f); AHeroCinema::Impact(this,EndPoint,.4f); }
-		for(int32 I=0;I<9;I++)
-		{
-			// The body left behind comes apart as violet smoke; more gathers where it arrives.
-			const bool bNew=I>4;
-			C.Blaze((bNew?EndPoint:P)+Circle(I*2.4f)*(26.f+(bNew?50.f*(1.f-Ease(T/.3f)):90.f*T))+Up*((I%5)*38.f-76.f+60.f*T),(62.f+90.f*T)*(bNew?.8f:1.f),.2f+T*.75f,.3f*(1.f-Ease(T/.3f)),.55f*(1.f-Ease(T/.6f)),.05f,I*1.9f,2,I&1);
-		}
-		C.Embers(EndPoint,30,620.f,T,Lilac,FVector::ZeroVector,EndPoint.Z-92.f,9,.6f);
-		for(int32 I=0;I<EchoMats.Num();I++)
-		{
-			const float Opacity=(.59f+.193f*I)*(1.f-Ease((T-.05f-I*.086f)/.37f));
-			EchoMats[I]->SetScalarParameterValue(TEXT("Opacity"),Opacity);
-		}
-		const FVector Flight=(EndPoint-P).GetSafeNormal(), Y=(Up^Flight).GetSafeNormal();
-		for(int32 I=0;I<10;I++)
-		{
-			const FVector Shift=Y*(Rnd(I)*78.f-39.f)+Up*(Rnd(I+10)*144.f-71.f);
-			C.Curve(18,1.4f+Rnd(I)*1.88f,I%4?Violet:Lilac,.38f,[&](float U)
-			{
-				return FMath::Lerp(EndPoint,P,(.27f*Rnd(I)+.69f*U)*(.93f-.56f*Ease(T/.62f)))+Shift+Y*(U*31.f*FMath::Sin(9.f*U+I));
-			},.98f);
-		}
-		for(int32 I=0;I<64;I++)
-		{
-			const FVector Q=FMath::Lerp(P,EndPoint,Rnd(I))+Up*(167.f*Rnd(I+40)-89.f+76.f*T)+Y*((Rnd(9*I)-.5f)*(94.f+178.f*T));
-			C.Chip(Q,2.f+6.f*Rnd(7*I),I+T*4,Lilac,.62f,true);
-		}
-		for(int32 I=0;I<4;I++)
-		{
-			C.Flow(37,13.f,Violet,.165f,[&](float U){
-				return FMath::Lerp(EndPoint,P,.72f*U)+Plane(I*HALF_PI+U*5.f-T*8.f,Y,Up)*(34.f+29.f*U);
-			},.85f);
-		}
-		C.Flare(EndPoint,91.f,Violet,.28f,1.61f);
-		Glow(EndPoint,Violet,2.4f,286.f);
-		return;
-	}
 	if(Mode==EPowerEffect::Growth)
 	{
 		const float Lift=Scale<0.f ? 1.f-Ease(T/.51f) : Ease(T/.78f);
@@ -346,37 +183,6 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 	}
 	DrawArrival(C);
 }
-void APowerEffect::Echoes(UAnimSequence* Pose)
-{
-	const ACharacter* Hero=Cast<ACharacter>(Source.Get());
-	if(!Hero || !Hero->GetMesh()) {return;}
-	auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Vanguard/Effects/M_PhaseEcho.M_PhaseEcho"));
-	if(!Mat) {return;}
-	const USkeletalMeshComponent* Suit=Hero->GetMesh();
-	for(int32 I=0; I<3; I++)
-	{
-		auto* Echo=NewObject<USkeletalMeshComponent>(this);
-		Echo->SetupAttachment(Surface);
-		Echo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Echo->SetCanEverAffectNavigation(false);
-		Echo->SetCastShadow(false);
-		Echo->SetSkeletalMeshAsset(Suit->GetSkeletalMeshAsset());
-		auto* Material=UMaterialInstanceDynamic::Create(Mat,this);
-		EchoMats.Add(Material);
-		for(int32 J=0;J<Echo->GetNumMaterials();J++) {Echo->SetMaterial(J,Material);}
-		const FVector Walk=EndPoint-GetActorLocation();
-		const FVector Shift=Walk.GetSafeNormal()*FMath::Min(float(Walk.Size())*(.85f-.292f*I),440.f-I*156.f);
-		Echo->SetWorldTransform(FTransform(Suit->GetComponentQuat(),Suit->GetComponentLocation()-Shift,Suit->GetComponentScale()));
-		Echo->RegisterComponent();
-		if(Pose)
-		{
-			Echo->PlayAnimation(Pose,false);
-			Echo->SetPosition(FMath::Min(Pose->GetPlayLength(),.11f+.092f*I),false);
-			Echo->SetPlayRate(0);
-		}
-	}
-}
-
 
 void APowerEffect::Trail(FPowerCanvas& C,int32 Index,FVector At,FVector Back,float Width,float Life,FLinearColor Tint)
 {

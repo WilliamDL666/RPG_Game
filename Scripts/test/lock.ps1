@@ -13,16 +13,49 @@ function Wait-Memory([double]$Need) {
   }
 }
 
+# Somebody is playing another game on this computer: it needs the graphics card, and frame times measured beside it are worth nothing.
+function Find-Game {
+  $load = @{}
+  foreach ($c in (Get-Counter '\GPU Engine(*engtype_3D)\Utilization Percentage' -SampleInterval 2 -ErrorAction SilentlyContinue).CounterSamples) {
+    if ($c.CookedValue -gt 0 -and $c.InstanceName -match 'pid_(\d+)_') { $load[[int]$Matches[1]] += $c.CookedValue }
+  }
+  foreach ($id in $load.Keys) {
+    if ($load[$id] -lt 30) { continue }
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -notmatch '^(dwm|UnrealEditor|HeroVerse|blender|explorer)') { return $p }
+  }
+}
+function Wait-Game {
+  $until = (Get-Date).AddHours(8)
+  while ($game = Find-Game) {
+    "waiting: $($game.ProcessName) is using the graphics card ($(Get-Date -Format HH:mm))"
+    # Gone means closed, or out of sight for five minutes: a match is often left for a moment only.
+    $quiet = 0
+    while ($quiet -lt 5 -and !$game.HasExited) {
+      if ((Get-Date) -gt $until) { throw "$($game.ProcessName) has been using the graphics card for 8 hours." }
+      Start-Sleep 60
+      $now = Find-Game
+      if ($now -and $now.Id -eq $game.Id) { $quiet = 0 } else { $quiet++ }
+    }
+  }
+}
+
 function Use-Engine([scriptblock]$Work) {
   $gate = New-Object Threading.Mutex($false, 'Global\HeroVerseEngine')
-  try { $got = $gate.WaitOne(5400000) } catch [Threading.AbandonedMutexException] { $got = $true }
-  if (!$got) { throw 'The engine queue did not move for 90 minutes.' }
+  while ($true) {
+    Wait-Game
+    try { $got = $gate.WaitOne(5400000) } catch [Threading.AbandonedMutexException] { $got = $true }
+    if (!$got) { throw 'The engine queue did not move for 90 minutes.' }
+    if (!(Find-Game)) { break }
+    $gate.ReleaseMutex()
+  }
   try { Wait-Memory 8; & $Work } finally { $gate.ReleaseMutex(); $gate.Dispose() }
 }
 
 # Two background Blenders at most: three of them and the game do not fit in memory together.
 function Use-Blender([scriptblock]$Work) {
   $gate = New-Object Threading.Semaphore(2, 2, 'Global\HeroVerseBlender')
+  Wait-Game
   if (!$gate.WaitOne(5400000)) { throw 'Blender queue is stuck.' }
   try { Wait-Memory 4; & $Work } finally { [void]$gate.Release(); $gate.Dispose() }
 }

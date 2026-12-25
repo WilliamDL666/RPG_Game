@@ -2,6 +2,7 @@
 
 #include "ArcanaKit.h"
 #include "PowerCanvas.h"
+#include "EnergyFx.h"
 #include "TimeStop.h"
 #include "FiberLine.h"
 #include "ProceduralMeshComponent.h"
@@ -68,6 +69,7 @@ TArray<UMaterialInterface*> APowerEffect::Materials()
 		All.Add(LoadObject<UMaterialInterface>(nullptr,Path));
 	}
 	AFiberLoom::Materials(All);
+	All.Append(AEnergyFx::Materials());
 	return All;
 }
 
@@ -145,6 +147,8 @@ APowerEffect* APowerEffect::Play(EPowerEffect Kind,AActor* Caster,FVector Center
 	USceneComponent* Endpoint,FVector End,float Size,UAnimSequence* ResidualPose)
 {
 	if(!IsValid(Caster) || Caster->GetNetMode()==NM_DedicatedServer) {return nullptr;}
+	// Broken ground is a matter for stone and dust now, not for lines.
+	if(Kind==EPowerEffect::Quake) {AEnergyFx::Quake(Caster,Center,Size); return nullptr;}
 	auto* Fx=Caster->GetWorld()->SpawnActor<APowerEffect>(Center,FRotator::ZeroRotator);
 	if(!Fx) {return nullptr;}
 	Fx->Source=Caster;
@@ -177,7 +181,6 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 		Core->SetRelativeScale3D(FVector(.001));
 		Core->RegisterComponent();
 	}
-	if(Mode==EPowerEffect::Blink) {Echoes(Pose);}
 }
 
 FVector APowerEffect::Socket(FName Joint) const
@@ -251,7 +254,6 @@ void APowerEffect::Tick(float Dt)
 	else if(Mode<=EPowerEffect::Implode) {DrawStrike(C);}
 	else if(Mode==EPowerEffect::Blast) {DrawBlast(C);}
 	else if(Mode==EPowerEffect::Sparks) {DrawSparks(C);}
-	else if(Mode==EPowerEffect::Billow) {DrawBillow(C);}
 	else if(Mode==EPowerEffect::Burn) {DrawBurn(C);}
 	else {DrawArcana(C);}
 	BuildFire(C);

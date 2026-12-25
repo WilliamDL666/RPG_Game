@@ -5,7 +5,7 @@ UE 5.6 第三人称开放世界超级英雄原型。主角可从 19 个能力里
 > 接手开发请先看 `Docs/HANDOFF_GPT.md`。仓库里没有商城资源（纽约环境包、格斗动作库），恢复方法见该文件。
 
 ## 打开
-双击 `HeroVerse.uproject`。启动关卡是 `/Game/Maps/NYC_Modern`，按 Play 即可。
+双击 `HeroVerse.uproject`。启动关卡是 `/Game/Maps/NYC_Manhattan`，按 Play 即可。
 
 ## 编译（重要）
 这台机器上 Visual Studio 的安装登记丢了（`C:\ProgramData\Microsoft\VisualStudio\Packages` 为空），UE 找不到编译器。
@@ -132,7 +132,7 @@ python E:/RPG/Scripts/make_ui_textures.py
 之前 Tripo 模型的导入流程（`blender_fix_rig.py` + `import_hero.py`）仍保留，C++ 里对应的函数是 `UseImportedModel`。
 
 ## 补充动作
-24 个额外的格斗、翻滚、落地动作由 `Scripts/retarget_more.py` 重定向到 `Content/MartialArtsFightGame/UE5`（商城资源，不入库），必须用完整编辑器运行（`UnrealEditor.exe ... -ExecutePythonScript=`）。
+额外的格斗、翻滚、倒地和起身动作由 `Scripts/retarget_more.py` 重定向到 `Content/MartialArtsFightGame/UE5`（商城资源，不入库），必须用完整编辑器运行：`.\Scripts\test\editor_script.ps1 retarget_more.py`。
 
 ## 生成材质
 ```
@@ -144,7 +144,17 @@ python E:/RPG/Scripts/make_ui_textures.py
 "F:\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" E:\RPG\HeroVerse.uproject -run=pythonscript -script="E:/RPG/Scripts/create_city_level.py"
 ```
 
-## 城市（NYC_Modern，默认地图）
+## 城市（NYC_Manhattan，默认地图）
+按曼哈顿街网规划的一片街区：4 条大道、5 条街、348 栋楼、沿街店铺、后院、远景天际线、车流和高架铁路，中间是原来的影视街。
+1. `python Scripts/plan_manhattan.py` 算出全部位置，写到 `SourceArt/City/Plan/plan.json`，并画一张 `plan.png` 平面图。换布局只改这个脚本。
+2. `Scripts/build_manhattan.py`（命令行编辑器）按规划写关卡，约 10 秒。`HV_STAGES=Road,Props` 只重做一部分。`NYC_Modern` 只读不改。
+3. 模型：`blender_build_towers / street_kit / ground / cars / shops / elevated.py` 用后台 Blender 建模，对应的 `import_*.py` 导入，`build_*_materials.py` 生成材质。所有导入都要设 `nanite_settings.max_edge_length_factor = 1`，否则 Nanite 会吃掉窗户和墙面；商城包用 `Scripts/fix_nanite_holes.py` 补一次。
+4. 车流是 `AStreetTraffic`：红绿灯、让行、停放的车、行人过街，车可以被推开、举起、撞毁和点燃。`HvTraffic 0-3` 调密度。
+5. 高架铁路在 `CityLandmarks.cpp`，开局按空地摆柱子、车站和电梯。
+6. 材质里画假房间时，方向为零的分量要先挪开再选远角，并在 `LUMEN_CARD_CAPTURE` 下返回房间平均色，否则 Lumen 会得到无穷亮的窗户，把整条街照白。
+7. 引擎缓存丢失后（启动要十分钟、日志里反复出现 `Building static mesh`），运行 `.\Scripts\test\fill_cache.ps1` 一次补齐。
+
+## 影视街底图（NYC_Modern）
 现代高科技纽约。底图来自现代纽约环境包（`Content/NewYorkCity`，商城资源，不在仓库里；用户本机 `E:\RPG\New York City.zip`，`python Scripts/extract_nyc_modern.py` 解压）。
 1. `Scripts/enable_nyc_nanite.py`（`HV_NANITE_ROOT=/Game/NewYorkCity`）给包里的网格开 Nanite。
 2. `Scripts/make_nyc_modern_map.py`（命令行编辑器）复制包里的地图为 `/Game/Maps/NYC_Modern`，删掉烘焙光照用的灯光，换成 Lumen 实时光照（午后阳光、天空大气、体积雾、调色），在中央街道放出生点。
@@ -172,17 +182,24 @@ set UE_SDKS_ROOT=E:\RPG\Saved\AutoSDK
 ## 昼夜与战斗表现
 
 - **昼夜**：`ACityClock` 控制太阳、月光、天光、雾、曝光和路灯，一整天约 24 分钟；按 **N** 快进到下一个时段（早晨 / 下午 / 黄昏 / 夜晚）。
+  - 每个时段的太阳、天光、两层雾、曝光、对比和颜色都写在 `CityClock.cpp` 的 `FSkyKey` 表里，雨和雾是叠在上面的另外几行。`HvTime 17.7`、`HvWeather 2`、`HvKey 名字=值` 可以在游戏里试，`HvKey` 单独输入还原。
+  - 太阳低于 4 度时阴影方向不再继续变平（否则整条街的阴影每帧重画，慢 3 毫秒），天空仍按真实角度变色。特效要用太阳方向时调用 `ACityClock::GetSun`，不要读灯光的朝向。
+  - 路灯位置从关卡里的灯杆模型读出，最近的 24 盏是真灯，其余用 `M_LampLight` 画在地面上。新的灯杆模型要在 `Heads[]` 里加一行。胶片色表和路灯材质由 `Scripts/build_look.py` 生成。
+  - 默认按 85% 分辨率渲染再锐化，画面几乎一样，每帧省 2 毫秒以上；设置菜单里可以改回 100%。
 - **敌人残骸**：APEX 机器人死亡后核心过载并炸成 11 块物理残骸（`ARobotWreck`）。重建：`HV_STYLE=apex HV_CHUNKS=1` 运行 `blender_build_hero_armor.py`，再运行 `import_apex_wreck.py`。
 - **夜间窗灯**：`Scripts/add_city_windows.py`（编辑器 Python 命令脚本）给本地城市包的 `M_Main01` 加上随机亮灯的房间，由 `/Game/City/MPC_City` 的 `Night` 参数控制。城市包不在仓库里，换电脑后需要重跑一次。
 - **电影镜头与特效**：
   - `AHeroCinema`（玩家的 CameraManager）负责特写镜头 `Shoot`、慢动作 `Slow`、镜头震动 `AddTrauma`、冲击波折射和径向模糊 `Impact`，以及调色、景深和补光。两次特写至少隔 5 秒；暂停菜单的“电影镜头”可关闭特写和慢动作。
   - 爆炸、火焰和扬尘来自 Blender Mantaflow 流体模拟。先用 `Scripts/blender_sim_fx.py` 模拟并渲染 `blast`、`flame`、`dust` 三种，再用 `Scripts/pack_fx.py` 打包到 `SourceArt/FX`，每种三张 8×8 帧贴图：`_A`（R 热量、G 顶光、B 左光、A 不透明度）、`_B`（R 右光、G 底光、B 正面光）、`_M`（到下一帧的位移）。命令和参数写在两个脚本的开头。
   - `M_Blaze` 按黑体辐射给火上色，用位移贴图在帧间过渡，烟尘按当时太阳的方向、颜色和爆炸自身的光受光（`APowerEffect::LightSmoke`、`ACityClock::GetSun`）。`M_Ice` 是会折射街景的冰。
-  - 画法在 `PowerCanvas.h`：`Blaze` 火球，`Puff` 烟尘，`Flame` 循环火焰，`Fork` 和 `Arc` 闪电，`Crystal` 冰柱。整段特效用 `APowerEffect::Blast`（爆炸）、`Billow`（扬尘）、`Shower`（火花）；地面焦痕和裂纹用 `AGroundScar::Leave`；火上方的热浪用 `AHeroCinema::Heat`。
+  - 画法在 `PowerCanvas.h`：`Blaze` 火球，`Puff` 烟尘，`Flame` 循环火焰，`Fork` 和 `Arc` 闪电，`Crystal` 冰柱。整段特效用 `APowerEffect::Blast`（爆炸）、`Shower`（火花），扬尘用 `AEnergyFx::Dust`；地面焦痕和裂纹用 `AGroundScar::Leave`；火上方的热浪用 `AHeroCinema::Heat`。
   - `APowerEffect` 的网格分段依次是冰、光线、光尘、气流、火烟、碎石，`Materials()` 的顺序必须与它一致。
   - 特效材质由 `Scripts/build_cinema.py` 生成到 `Content/HeroVerse/Cinema`，运行 `.\Scripts\build_cinema.ps1` 重建。`M_Lens` 用 `SceneTextureLookup` 直接采样，必须自己乘 `View.OneOverPreExposure`，否则每次冲击都会闪白。
   - 开场黑幕后 `AHeroCinema::Rehearse` 会把每种特效材质（包括地面贴花）画一遍，新增材质要加进 `APowerEffect::Materials()`。改过材质后第一次用编辑器运行时，着色器还在编译，个别特效会暂时不显示。
   - 特效灯光在 `APowerEffect::Glow` 里按太阳亮度调暗，夜里不会照亮整条街；同一时间只有一盏爆炸光投射阴影。
+  - 能量光束、冲击波、闪现、飞盘和念力由 `AEnergyFx` 绘制（`EnergyFx.cpp` 是共用工具，`EnergyPowers.cpp`、`EnergyQuake.cpp` 是各能力，`EnergyDisc.cpp` 是飞盘本体）。材质和网格用 `build_fx_energy.py` 重建：在编辑器命令脚本里设 `HV_BATCH=build_fx_energy.py`，`HV_EN=mats` 只重建材质。
+  - 这组特效的灯光强度以画面为准：`Lamp` 的 1 表示旁边的白纸刚好曝光到白，白天黑夜一样。扬尘的颜色从周围路面的实际受光读出，改了城市光照不用再调。
+  - 着色器只在材质第一次出现在画面里时才编译，之前贴花会显示成白方块、光束完全不显示。`AEnergyFx::TickWarm` 在开局 12 秒内把每种材质画成镜头前的一个小点；新增 `M_En*` 材质时要加进去。
 - **编译**：`.\Scripts\test\build.ps1` 编译编辑器目标，只显示错误和结果。
 - **预加载**：`AHeroFX::Warm` 在开局载入并持有所有按名字调用的特效和音效，避免第一次爆炸时卡顿。新增这类资源时要加进列表。
 - **帧率**：`HvPerf <标签> [帧数]` 把平均、最慢 5%、最差帧和 GPU 耗时写进日志。

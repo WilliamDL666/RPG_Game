@@ -8,6 +8,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EnemyCharacter.h"
+#include "EnergyDisc.h"
+#include "EnergyFx.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
@@ -82,14 +84,15 @@ bool AHero_Prime::ToggleLift()
 	HoldTime=5.5f;
 	const FVector At=HeldEnemy.IsValid() ? HeldEnemy->GetActorLocation() : HeldBody->Bounds.Origin;
 	USceneComponent* Held=HeldEnemy.IsValid() ? HeldEnemy->GetRootComponent() : HeldBody.Get();
-	LiftAura=APowerEffect::Play(EPowerEffect::Lift,this,At,HoldTime,Held,At,HeldEnemy.IsValid()?81.f:float(Held->Bounds.SphereRadius));
+	LiftAura=AEnergyFx::Lift(this,Held,HeldEnemy.IsValid()?81.f:FMath::Clamp(float(Held->Bounds.SphereRadius),36.f,260.f));
+	HoldVelocity=FVector::ZeroVector;
 	UE_LOG(LogTemp,Log,TEXT("HeroVerse: lifting %s at %s"),HeldEnemy.IsValid()?*HeldEnemy->GetName():*HeldBody->GetOwner()->GetName(),*At.ToString());
 	return true;
 }
 
 void AHero_Prime::DropLift(bool bThrow, bool bSlam)
 {
-	if (LiftAura.IsValid()) { LiftAura->Finish(); }
+	if (LiftAura.IsValid()) { LiftAura->Finish(bThrow?.12f:.4f); }
 	if (auto* Node=GetMesh()->GetSingleNodeInstance(); Node && Node->GetCurrentAsset()==Casts[Telekinesis])
 	{
 		if (bInFlight) { PlayPose(Casts[FreeFlight],true); }
@@ -198,8 +201,7 @@ void AHero_Prime::Landed(const FHitResult& Hit)
 	}
 	AddCameraShake(FMath::Min(14.f,Fall*.006f));
 	if (Fall>1900.f && Run<=280.f) { if (AHeroCinema* Cam=AHeroCinema::Get(this)) { Cam->Shoot(EHeroShot::Rise,this,1.15f,.4f); } }
-	APowerEffect::Play(EPowerEffect::Quake,this,GetActorLocation()-FVector(0,0,88),.9f,nullptr,FVector::ZeroVector,FMath::Clamp(Fall*.00035f,.35f,.9f));
-	AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,86),FMath::Clamp(Fall*.2f,200.f,290.f),HeroColor,.4f);
+	AEnergyFx::Quake(this,GetActorLocation()-FVector(0,0,88),FMath::Clamp(Fall*.00035f,.35f,.9f));
 }
 
 void AHero_Prime::HandleJumpReleased() { bRise=false; Super::HandleJumpReleased(); }
@@ -239,9 +241,20 @@ void AHero_Prime::PoseFlight(float Dt)
 	GetMesh()->SetRelativeLocationAndRotation(Tilt.RotateVector(FVector(0,0,-96))+FVector(0,0,Bob),Tilt*FRotator(0,-90,0).Quaternion());
 }
 
+void AHero_Prime::PoseRecoil(float Dt)
+{
+	if (Recoil<=0.f) { return; }
+	Recoil-=Dt;
+	if (Recoil<=0.f || bInFlight || !FlightTilt.IsNearlyZero(.6)) { Recoil=0.f; if (!bInFlight) { ResetMeshTransform(); } return; }
+	// Thrown back on the heels at once, then straightening up.
+	const float T=1.f-Recoil/.46f, Kick=T<.1f ? T/.1f : 1.f-FMath::SmoothStep(.18f,1.f,T);
+	GetMesh()->SetRelativeLocationAndRotation(FVector(-9.f*Kick,0,-96),FRotator(8.5f*Kick,0,0).Quaternion()*FRotator(0,-90,0).Quaternion());
+}
+
 void AHero_Prime::TickPowers(float Dt)
 {
 	PoseFlight(Dt);
+	PoseRecoil(Dt);
 	if (bInFlight && (!Loadout.Contains(FreeFlight) || IsDead())) { ToggleFlight(); }
 	if (bInFlight)
 	{
@@ -290,11 +303,16 @@ void AHero_Prime::TickPowers(float Dt)
 			else { ResumeLocomotion(); }
 		}
 	}
+	// A weight: it comes away slowly, swings past the point and settles, and trembles more the longer it is held.
+	const float HeldFor=5.5f-HoldTime, Strain=FMath::SmoothStep(.8f,5.2f,HeldFor);
 	// Something the size of a car is held further out.
 	const float Reach=410.f+(HeldBody.IsValid() ? FMath::Max(0.f,float(HeldBody->Bounds.SphereRadius)-130.f) : 0.f);
-	const FVector Point=GetActorLocation()+Aim*Reach+FVector(0,0,137.f+9*FMath::Sin(HoldTime*4.f));
+	const FVector Point=GetActorLocation()+Aim*Reach+GetCameraRight()*48.f+FVector(0,0,137.f+9*FMath::Sin(HoldTime*2.6f))
+		+FVector(FMath::Sin(HeldFor*31.f),FMath::Sin(HeldFor*37.f+1.f),FMath::Sin(HeldFor*43.f+2.f))*(3.6f*Strain);
 	const FVector Current=Enemy ? Enemy->GetActorLocation() : Body->Bounds.Origin;
-	const FVector Toward=((Point-Current)*8.f).GetClampedToMaxSize(2350.f)+GetVelocity();
+	const FVector Pull=((Point-Current)*FMath::Lerp(1.4f,8.f,FMath::SmoothStep(.05f,.95f,HeldFor))).GetClampedToMaxSize(2350.f)+GetVelocity();
+	HoldVelocity=FMath::Lerp(HoldVelocity,Pull,1.f-FMath::Exp(-Dt*11.f));
+	const FVector Toward=HoldVelocity;
 	if (Enemy)
 	{
 		if (AEnemyCharacter* Bot=Cast<AEnemyCharacter>(Enemy)) { Bot->Bind(.18f); }
@@ -305,6 +323,7 @@ void AHero_Prime::TickPowers(float Dt)
 	else
 	{
 		Body->SetPhysicsLinearVelocity(Toward);
+		Body->SetPhysicsAngularVelocityInDegrees(FVector(14.f*FMath::Sin(HeldFor*.8f),24.f,17.f)*FMath::SmoothStep(.1f,1.2f,HeldFor));
 		if (AStreetCar* Car=Cast<AStreetCar>(Body->GetOwner())) { Car->Carry(); }
 	}
 }
@@ -385,16 +404,15 @@ void AHero_Prime::ShowCast(int32 Slot)
 	const FLinearColor Tone = Slot<=WebBurst ? FLinearColor(.8f,.92f,1.f) : Slot==GravityWell || Slot==Telekinesis ? FLinearColor(.62f,.36f,1.f)
 		: Slot==TimeStop || Slot==MeteorFall ? FLinearColor(1.f,.74f,.26f) : Slot==BladeOrbit || Slot==Aegis ? HeroColor : FLinearColor(.25f,.85f,1.f);
 	// These bring their own light and dust; a drawn flare in the hand or ring on the street would only cheapen them.
-	const bool bOwnShow = Slot<=WebBurst || Slot==GravityWell || Slot==MechArmor || Slot==LightningChain || Slot==BladeOrbit || Slot==Aegis || Slot==FrostNova;
+	const bool bOwnShow = Slot<=WebBurst || Slot==GravityWell || Slot==MechArmor || Slot==LightningChain || Slot==BladeOrbit || Slot==Aegis || Slot==FrostNova
+		|| Slot==Repulsor || Slot==Shockwave || Slot==Blink || Slot==EnergyDisc || Slot==Telekinesis;
 	if (!bOwnShow) { AHeroFX::Pattern(GetWorld(),GetMesh()->GetSocketLocation(TEXT("hand_r")),bBig?70.f:42.f,Tone,.26f,EPowerShape::Flare); }
 	if (bBig && !bOwnShow && GetCharacterMovement()->IsMovingOnGround())
 	{
 		AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,88),260.f,Tone,.42f);
 	}
-	if (Slot==Repulsor || Slot==EnergyDisc)
-	{
-		APowerEffect::Play(EPowerEffect::Charge,this,GetActorLocation(),.246f,nullptr,FVector::ZeroVector,Slot==Repulsor?1.f:-1.f);
-	}
+	if (Slot==Repulsor) { AEnergyFx::Charge(this,.19f); }
+	if (Slot==EnergyDisc && Disc) { Disc->Forge(); }
 	if (Slot==TitanForm)
 	{
 		APowerEffect::Play(EPowerEffect::Growth,this,GetActorLocation()-FVector(0,0,85),1.15f);

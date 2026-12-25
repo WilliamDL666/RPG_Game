@@ -90,6 +90,20 @@ void AHeroPlayerController::BeginPlay()
 		GConfig->Flush(false, GGameUserSettingsIni);
 		UE_LOG(LogTemp, Log, TEXT("HeroVerse: first run, graphics level %d"), Video->GetOverallScalabilityLevel());
 	}
+	// 85 % of the pixels a side, sharpened, looks the same and saves 2 ms and more, which a warm laptop needs. Once also for those who got 100 % from an older version; the menu can turn it back.
+	bool bScaled = false;
+	if (FPlatformProperties::RequiresCookedData() && !GConfig->GetBool(TEXT("HeroVerse"), TEXT("Scaled"), bScaled, GGameUserSettingsIni))
+	{
+		UGameUserSettings* Video = GEngine->GetGameUserSettings();
+		if (Video->ScalabilityQuality.ResolutionQuality <= 0.f || Video->ScalabilityQuality.ResolutionQuality > 99.f)
+		{
+			Video->SetResolutionScaleValueEx(85.f);
+			Video->ApplyNonResolutionSettings();
+			Video->SaveSettings();
+		}
+		GConfig->SetBool(TEXT("HeroVerse"), TEXT("Scaled"), true, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 
 	int32 StartHero = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("StartHero="), StartHero))
@@ -1244,7 +1258,7 @@ void AHeroPlayerController::ChangePauseRow(int32 Row, int32 Step)
 	}
 	case 2:
 	{
-		Video->SetResolutionScaleValueEx(FMath::Clamp(FMath::RoundToInt(RenderPercent(Video) / 10.f) + Step, 5, 10) * 10.f);
+		Video->SetResolutionScaleValueEx(FMath::Clamp(FMath::RoundToInt(RenderPercent(Video) / 5.f) + Step, 10, 20) * 5.f);
 		Video->ApplyNonResolutionSettings();
 		Video->SaveSettings();
 		break;
