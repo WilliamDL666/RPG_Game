@@ -555,7 +555,7 @@ void AHeroPlayerController::HvMeshes(int32 Lines)
 		else if (const UStaticMeshComponent* Solid = Cast<UStaticMeshComponent>(*It))
 		{
 			const UStaticMesh* Asset = Solid->GetStaticMesh();
-			if (!Asset || !Asset->GetRenderData() || (Asset->IsNaniteEnabled() && !Solid->bForceDisableNanite)) { continue; }
+			if (!Asset || !Asset->GetRenderData() || (Asset->HasValidNaniteData() && !Solid->bForceDisableNanite)) { continue; }
 			if (const UInstancedStaticMeshComponent* Many = Cast<UInstancedStaticMeshComponent>(Solid)) { Copies = Many->GetInstanceCount(); }
 			// The level is chosen on the render side; here the first one, times the copies, is the most it can cost.
 			Tris = int64(Asset->GetRenderData()->LODResources[0].GetNumTriangles()) * Copies;

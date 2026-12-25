@@ -29,10 +29,14 @@ exec(text[text.index("# ---- the shops:"):], kit)
 SHOPS, PLANES, LAYOUT, HEAD, EYE, EYE_Z, GLASS_Y = (kit[k] for k in ("SHOPS", "PLANES", "atlas_layout", "HEAD", "EYE", "EYE_Z", "GLASS_Y"))
 LAYOUT = LAYOUT()
 
+ONLY = [n for n in os.environ.get("HV_ONLY", "").split(",") if n]   # HV_ONLY=M_ShopInterior: build these materials only, leave the textures alone
 TEX = {}
 for name, srgb, mode, sampler in (("T_ShopSigns", True, TC.TC_BC7, ST.SAMPLERTYPE_COLOR), ("T_ShopRooms", False, TC.TC_BC7, ST.SAMPLERTYPE_LINEAR_COLOR), ("T_ShopRooms_D", False, TC.TC_GRAYSCALE, ST.SAMPLERTYPE_LINEAR_GRAYSCALE),
                                   ("T_ShopStone_D", True, TC.TC_BC7, ST.SAMPLERTYPE_COLOR), ("T_ShopStone_N", False, TC.TC_NORMALMAP, ST.SAMPLERTYPE_NORMAL),
                                   ("T_ShopWood_D", True, TC.TC_BC7, ST.SAMPLERTYPE_COLOR), ("T_ShopWood_N", False, TC.TC_NORMALMAP, ST.SAMPLERTYPE_NORMAL)):
+    if ONLY:
+        TEX[name] = (unreal.load_asset(FOLDER + "/" + name), sampler)
+        continue
     task = unreal.AssetImportTask()
     for k, v in dict(filename=os.path.join(SOURCE, name + ".png"), destination_path=FOLDER, destination_name=name, automated=True, replace_existing=True, save=False).items(): task.set_editor_property(k, v)
     tools.import_asset_tasks([task])
@@ -104,6 +108,7 @@ class Mat:
         return t
 
     def done(self):
+        if ONLY and self.name not in ONLY: return   # changed in memory only
         mel.recompile_material(self.m)
         eal.save_loaded_asset(self.m)
         unreal.log("HeroVerse: built " + self.name)
@@ -190,8 +195,8 @@ float4 rect;
 float grain = 2 / max(View.ViewToClip[0][0] * View.ViewSizeAndInvSize.x, 1);   // cm on the screen's pixel, for every cm of distance
 // The cut-outs first: leaves and lamps stand on a few planes, and where the ray goes through one of those is known.
 float stop = 1e6;
-[loop] for (int c = 0; c < 8 && stop > 1e5; c++) {
-  float y = Flat[slot * 2 + c / 4][c %% 4], go = (y - p.y) / d.y;
+[loop] for (int leafy = 0; leafy < 8 && stop > 1e5; leafy++) {   // not "c": outside Nanite the name lives on after the loop and clashes with the colour
+  float y = Flat[slot * 2 + leafy / 4][leafy %% 4], go = (y - p.y) / d.y;
   if (y < 0 || go > reach) break;
   if (go < 0) continue;
   float mip = clamp(log2(max((Dist + go) * grain * 1200 / (600 + y), 0.25)) - 0.4, 0, 6);

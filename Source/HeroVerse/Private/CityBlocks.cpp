@@ -51,7 +51,7 @@ int32 ACityBlocks::AddBatch(FName Group, UStaticMesh* Mesh, const TArray<FTransf
 	if (!Mesh || Where.IsEmpty()) { return INDEX_NONE; }
 	Modify();
 	// Nanite culls every instance by itself; anything else needs the engine's cluster tree for that.
-	UClass* Kind = Mesh->IsNaniteEnabled() ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass();
+	UClass* Kind = Mesh->HasValidNaniteData() ? UInstancedStaticMeshComponent::StaticClass() : UHierarchicalInstancedStaticMeshComponent::StaticClass();
 	UInstancedStaticMeshComponent* Batch = NewObject<UInstancedStaticMeshComponent>(this, Kind, MakeUniqueObjectName(this, Kind, *FString::Printf(TEXT("%s_%s"), *Group.ToString(), *Mesh->GetName())), RF_Transactional);
 	Batch->SetMobility(EComponentMobility::Static);
 	Batch->SetStaticMesh(Mesh);
