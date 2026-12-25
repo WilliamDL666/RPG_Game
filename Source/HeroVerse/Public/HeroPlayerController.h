@@ -160,6 +160,10 @@ public:
 	/** Debug: time the next frames by the wall clock and log average, slowest 5% and GPU time. */
 	UFUNCTION(Exec)
 	void HvPerf(const FString& Label, int32 Frames = 90);
+
+	/** Lists what is on screen and not Nanite by mesh: how many, at which detail level, how many triangles, whether it casts a shadow. */
+	UFUNCTION(Exec)
+	void HvMeshes(int32 Lines = 25);
 	UFUNCTION(Exec)
 	void HvView() { OnViewToggle(); }
 	/** Debug: turn the camera by this many degrees. */

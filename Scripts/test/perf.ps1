@@ -8,44 +8,9 @@ param([string[]]$Only, [int]$Scale = 85, [int]$Rounds = 3, [string]$Extra = '-La
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $Root
 . (Join-Path $PSScriptRoot 'lock.ps1')
+. (Join-Path $PSScriptRoot 'watch.ps1')
 if (!$env:HV_MAP) { $env:HV_MAP = '/Game/Maps/NYC_Manhattan' }
 $Places = @{ core = 'HvTp -9000 700 100 0 -6'; ave = 'HvTp 9200 -13000 100 90 -6'; roof = 'HvEye -35000 1500 9500 8 -12 70' }
-$Watch = {
-  # Share of the card that programs other than the game take, twice a second: time, percent, name.
-  param($Lib, $File)
-  . $Lib
-  $names = @{}
-  [void](Read-Card)
-  while ($true) {
-    Start-Sleep -Milliseconds 500
-    $use = Read-Card; $load = 0; $who = ''
-    foreach ($id in $use.Keys) {
-      if ($use[$id] -lt 1) { continue }
-      if (!$names[$id]) { $names[$id] = (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName }
-      if ($names[$id] -match '^(UnrealEditor|HeroVerse|dwm)') { continue }
-      $load += $use[$id]; if ($use[$id] -gt 5) { $who += $names[$id] + ' ' }
-    }
-    [IO.File]::AppendAllText($File, ('{0:o}|{1}|{2}' -f [DateTime]::UtcNow, [int]$load, $who.Trim()) + "`n")
-  }
-}
-function Wait-Quiet {
-  $names = @{}; $until = (Get-Date).AddHours(6); $said = $false; $quiet = 0
-  [void](Read-Card)
-  while ($quiet -lt 15) {
-    Start-Sleep 1
-    $use = Read-Card; $load = 0; $who = ''
-    foreach ($id in $use.Keys) {
-      if (!$names[$id]) { $names[$id] = (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName }
-      if ($names[$id] -eq 'dwm') { continue }
-      $load += $use[$id]; if ($use[$id] -gt 5) { $who += $names[$id] + ' ' }
-    }
-    if ($load -le 12) { ++$quiet } else {
-      $quiet = 0
-      if (!$said) { "waiting for the graphics card: $who($(Get-Date -Format HH:mm))"; $said = $true }
-    }
-    if ((Get-Date) -gt $until) { throw 'The graphics card was never free for 6 hours.' }
-  }
-}
 $left = @($Cases | Where-Object { !$Only -or $Only -contains ($_ -split ':')[0] }); $done = [ordered]@{}
 for ($round = 1; $round -le $Rounds -and $left.Count; ++$round) {
   $steps = @('1=scalability 2', "1.2=sg.ResolutionQuality $Scale", '1.4=r.SetRes 1920x1080w') + @($Before | Where-Object { $_ } | ForEach-Object { "1.6=$_" }); $t = 2
@@ -61,11 +26,11 @@ for ($round = 1; $round -le $Rounds -and $left.Count; ++$round) {
     try { & "$PSScriptRoot\run.ps1" -Tail 8 -Script ($steps -join '|') -Extra $Extra | Out-Null } finally { Stop-Job $job; Remove-Job $job -Force }
   }
   $log = (Get-ChildItem Saved\Logs\HeroTest-*.log | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-  $seen = @(Get-Content -LiteralPath $file | ForEach-Object { $a = $_ -split '\|'; [pscustomobject]@{ At = [DateTime]::Parse($a[0], $null, 'RoundtripKind'); Load = [int]($a[1] -replace '\D'); Who = $a[2] } })
+  $seen = Read-Watch $file
   $start = @{}; $ok = @()
   foreach ($line in Get-Content -LiteralPath $log) {
-    if ($line -notmatch '^\[([\d.]+-[\d.]+):(\d+)\]') { continue }
-    $at = [DateTime]::SpecifyKind([DateTime]::ParseExact($Matches[1], 'yyyy.MM.dd-HH.mm.ss', $null), 'Utc')
+    $at = Read-LogTime $line
+    if (!$at) { continue }
     if ($line -match 'script HvPerf (\w+)') { $start[$Matches[1]] = $at }
     elseif ($line -match 'perf (\w+): (.*)$' -and $start[$Matches[1]]) {
       $name = $Matches[1]; $text = $Matches[2]

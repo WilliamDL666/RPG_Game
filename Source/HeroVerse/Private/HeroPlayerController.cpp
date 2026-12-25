@@ -22,6 +22,13 @@
 #include "EnemyCharacter.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "StaticMeshResources.h"
+#include "UObject/UObjectIterator.h"
 #include "HeroVisuals.h"
 #include "HeroHUD.h"
 #include "CivilianCharacter.h"
@@ -523,6 +530,53 @@ void AHeroPlayerController::HvTime(float Hour)
 {
 	if (Hour < 0.f) { OnTimeSkip(); }
 	else if (ACityClock* Clock = ACityClock::Get(GetWorld())) { Clock->SetHour(Hour); }
+}
+
+void AHeroPlayerController::HvMeshes(int32 Lines)
+{
+	struct FSum { int64 Tris = 0; int32 Count = 0, Draws = 0, Shadow = 0; };
+	TMap<FString, FSum> Sums;
+	int64 All = 0;
+	for (TObjectIterator<UMeshComponent> It; It; ++It)
+	{
+		if (It->GetWorld() != GetWorld() || !It->IsRegistered() || !It->WasRecentlyRendered(1.f)) { continue; }
+		int64 Tris = 0;
+		int32 Level = 0, Copies = 1, Sections = 0;
+		FString Mesh;
+		if (const USkeletalMeshComponent* Skin = Cast<USkeletalMeshComponent>(*It))
+		{
+			const FSkeletalMeshRenderData* Data = Skin->GetSkeletalMeshAsset() ? Skin->GetSkeletalMeshAsset()->GetResourceForRendering() : nullptr;
+			if (!Data) { continue; }
+			Level = FMath::Clamp(Skin->GetPredictedLODLevel(), 0, Data->LODRenderData.Num() - 1);
+			Tris = Data->LODRenderData[Level].GetTotalFaces();
+			Sections = Data->LODRenderData[Level].RenderSections.Num();
+			Mesh = FString::Printf(TEXT("%s (%d levels)"), *Skin->GetSkeletalMeshAsset()->GetName(), Data->LODRenderData.Num());
+		}
+		else if (const UStaticMeshComponent* Solid = Cast<UStaticMeshComponent>(*It))
+		{
+			const UStaticMesh* Asset = Solid->GetStaticMesh();
+			if (!Asset || !Asset->GetRenderData() || (Asset->IsNaniteEnabled() && !Solid->bForceDisableNanite)) { continue; }
+			if (const UInstancedStaticMeshComponent* Many = Cast<UInstancedStaticMeshComponent>(Solid)) { Copies = Many->GetInstanceCount(); }
+			// The level is chosen on the render side; here the first one, times the copies, is the most it can cost.
+			Tris = int64(Asset->GetRenderData()->LODResources[0].GetNumTriangles()) * Copies;
+			Sections = Asset->GetRenderData()->LODResources[0].Sections.Num();
+			Mesh = FString::Printf(TEXT("%s (%d levels, at most)"), *Asset->GetName(), Asset->GetRenderData()->LODResources.Num());
+		}
+		else { continue; }
+		FSum& Sum = Sums.FindOrAdd(FString::Printf(TEXT("%s level %d on %s"), *Mesh, Level, It->GetOwner() ? *It->GetOwner()->GetClass()->GetName() : TEXT("nobody")));
+		Sum.Tris += Tris;
+		Sum.Count += Copies;
+		Sum.Draws += Sections;
+		Sum.Shadow += It->CastShadow && It->bCastDynamicShadow;
+		All += Tris;
+	}
+	Sums.ValueSort([](const FSum& A, const FSum& B) { return A.Tris > B.Tris; });
+	UE_LOG(LogTemp, Log, TEXT("HeroVerse: meshes %lld triangles"), All);
+	for (const TPair<FString, FSum>& One : Sums)
+	{
+		if (--Lines < 0) { break; }
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: meshes %9lld tris %5d pcs %4d draws %3d shadows  %s"), One.Value.Tris, One.Value.Count, One.Value.Draws, One.Value.Shadow, *One.Key);
+	}
 }
 
 void AHeroPlayerController::HvPerf(const FString& Label, int32 Frames)
