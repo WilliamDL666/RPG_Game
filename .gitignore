@@ -32,3 +32,8 @@ SourceArt/Audio/
 
 # Packaged builds
 Packaged/
+
+# Drawn by Scripts/ and kept inside the imported assets; the meshes stay
+SourceArt/City/*/**/*.png
+SourceArt/City/**/*.npz
+SourceArt/FX/**/Preview_*

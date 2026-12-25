@@ -112,10 +112,11 @@ private:
 	TArray<TObjectPtr<UAnimSequence>> HitAnims;
 
 	UPROPERTY()
-	TObjectPtr<UAnimSequence> KnockdownAnim;
+	TArray<TObjectPtr<UAnimSequence>> FallAnims;
 
+	/** How to get up again after the fall of the same number: a robot on its back must not rise from its face. */
 	UPROPERTY()
-	TObjectPtr<UAnimSequence> GetUpAnim;
+	TArray<TObjectPtr<UAnimSequence>> RiseAnims;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UAnimSequence>> DeathAnims;

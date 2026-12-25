@@ -13,6 +13,7 @@ public class HeroVerse : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"PhysicsCore",
 			"RenderCore",
 			"Niagara",
 			"ProceduralMeshComponent",

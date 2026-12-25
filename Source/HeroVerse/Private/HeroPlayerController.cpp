@@ -1,5 +1,7 @@
 #include "HeroPlayerController.h"
 
+#include "Camera/CameraComponent.h"
+#include "Camera/CameraActor.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "HeroCinema.h"
@@ -32,6 +34,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "HeroSuits.h"
 #include "MissionDirector.h"
+#include "StreetTraffic.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HeroLocale.h"
@@ -41,6 +44,7 @@
 #include "Hero_Flyer.h"
 #include "Hero_Swinger.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/WorldSettings.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
@@ -579,6 +583,54 @@ void AHeroPlayerController::HvPlace(const FString& MeshPath, float X, float Y, f
 	Stand->GetStaticMeshComponent()->SetStaticMesh(Model);
 }
 
+void AHeroPlayerController::HvEye(float X, float Y, float Z, float Yaw, float Pitch, float Fov)
+{
+	ACameraActor* Eye = Cast<ACameraActor>(GetViewTarget());
+	if (!Eye) { Eye = GetWorld()->SpawnActor<ACameraActor>(); }
+	Eye->SetActorLocationAndRotation(FVector(X, Y, Z), FRotator(Pitch, Yaw, 0.f));
+	Eye->GetCameraComponent()->SetFieldOfView(Fov);
+	Eye->GetCameraComponent()->bConstrainAspectRatio = false;
+	SetViewTarget(Eye);
+	// Pictures of the city are for judging the city.
+	GetWorld()->GetGameViewport()->RemoveAllViewportWidgets();
+	if (GetHUD()) { GetHUD()->bShowHUD = false; }
+}
+
+void AHeroPlayerController::HvProbe(float X0, float X1, float Y)
+{
+	// Where the house walls of a street stand: rays to both sides every half metre at five heights, written to Saved/Probe.csv.
+	if (!bTestClock) { return; }
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(Probe), true, GetPawn());
+	FString Out = TEXT("x,side,z,y,what\n");
+	for (float X = X0; X <= X1; X += 50.f)
+	{
+		for (const float Side : { -1.f, 1.f })
+		{
+			for (const float Z : { 60.f, 160.f, 300.f, 440.f, 620.f })
+			{
+				TArray<FHitResult> Hits;
+				FHitResult Hit;
+				// Street furniture is thin: the wall is the first thing the ray meets twice in a row, so report the nearest hit beyond the kerb.
+				const FVector From(X, Y + Side * 950.f, Z);
+				const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, From, From + FVector(0.f, Side * 2600.f, 0.f), ECC_Visibility, Query);
+				Out += FString::Printf(TEXT("%.0f,%.0f,%.0f,%.0f,%s\n"), X, Side, Z, bHit ? Hit.ImpactPoint.Y : Side * 99999.f,
+					bHit && Hit.GetActor() ? *GetNameSafe(Cast<UStaticMeshComponent>(Hit.GetComponent()) ? static_cast<const UObject*>(Cast<UStaticMeshComponent>(Hit.GetComponent())->GetStaticMesh()) : Hit.GetActor()) : TEXT("-"));
+			}
+		}
+	}
+	FFileHelper::SaveStringToFile(Out, *(FPaths::ProjectSavedDir() / TEXT("Probe.csv")));
+}
+
+void AHeroPlayerController::HvFaces(const FString& MeshPath, float X, float Y, float Z, float Step)
+{
+	const UStaticMesh* Model = bTestClock ? LoadObject<UStaticMesh>(nullptr, *MeshPath) : nullptr;
+	for (int32 i = 0; Model && i < 4; ++i)
+	{
+		const FVector Middle = FRotator(0.f, i * 90.f, 0.f).RotateVector(Model->GetBounds().Origin);
+		HvPlace(MeshPath, X + (i - 1.5f) * Step - Middle.X, Y - Middle.Y, Z, i * 90.f);
+	}
+}
+
 void AHeroPlayerController::HvTp(float X, float Y, float Z, float Yaw, float Pitch)
 {
 	if (APawn* Mine = GetPawn())
@@ -784,6 +836,12 @@ void AHeroPlayerController::PlayerTick(float DeltaTime)
 #if WITH_EDITOR
 	// Tests start once the picture is real: until then materials show as grey checks.
 	if (bTestClock && TestTime < 0.1f && GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0 && GetWorld()->GetRealTimeSeconds() < 240.f) { DeltaTime = 0.f; }
+	// A free camera looking at scenery can wait again for what has just come into view; a film of a power must not.
+	if (bTestClock && Cast<ACameraActor>(GetViewTarget()) && GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0 && EyeWait < 150.f)
+	{
+		EyeWait += DeltaTime;
+		DeltaTime = 0.f;
+	}
 #endif
 	TestTime += DeltaTime;
 	RunDebugScript();
@@ -815,7 +873,9 @@ void AHeroPlayerController::UpdateFallRecovery()
 	const FVector Here = Hero->GetActorLocation();
 	const UCharacterMovementComponent* Move = Hero->GetCharacterMovement();
 	if (Now >= NextSafeGroundSample && Move->IsMovingOnGround() && Move->CurrentFloor.HitResult.GetActor()
-		&& !Move->CurrentFloor.HitResult.GetActor()->IsA<APawn>())
+		&& !Move->CurrentFloor.HitResult.GetActor()->IsA<APawn>() && !Move->CurrentFloor.HitResult.GetActor()->IsA<AStreetTraffic>()
+		&& Move->CurrentFloor.HitResult.GetComponent() && !Move->CurrentFloor.HitResult.GetComponent()->IsSimulatingPhysics()
+		&& (!bHasSafeGround || Here.Z > StreetZ - 400.f))
 	{
 		NextSafeGroundSample = Now + 0.5f;
 		if (!bHasSafeGround)
@@ -827,10 +887,17 @@ void AHeroPlayerController::UpdateFallRecovery()
 	}
 	if (!bHasSafeGround)
 	{
-		return;
+		if (Here.Z > GetWorldSettings()->KillZ + 350.f) { return; }
+		// Fell before ever standing anywhere: back to where the game starts.
+		const TActorIterator<APlayerStart> Start(GetWorld());
+		if (!Start) { return; }
+		LastSafeGround = Start->GetActorLocation();
+		StreetZ = LastSafeGround.Z;
+		bHasSafeGround = true;
 	}
 
-	bool bLost = Here.Z < StreetZ - 2500.f;
+	// Authored maps have a kill height well above this drop (NYC_Modern: 10 m down): be there first.
+	bool bLost = Here.Z < FMath::Max(StreetZ - 2500.f, GetWorldSettings()->KillZ + 350.f);
 	if (UCityInfo* City = GetWorld()->GetSubsystem<UCityInfo>())
 	{
 		const FBox Bounds = City->GetCityBounds();
@@ -838,7 +905,11 @@ void AHeroPlayerController::UpdateFallRecovery()
 	}
 	if (bLost)
 	{
-		Hero->TeleportTo(LastSafeGround + FVector(0.f, 0.f, 50.f), Hero->GetActorRotation());
+		// No room there any more (a car, a crowd): then without asking.
+		if (!Hero->TeleportTo(LastSafeGround + FVector(0.f, 0.f, 50.f), Hero->GetActorRotation()))
+		{
+			Hero->TeleportTo(LastSafeGround + FVector(0.f, 0.f, 50.f), Hero->GetActorRotation(), false, true);
+		}
 		Hero->GetCharacterMovement()->StopMovementImmediately();
 		Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 		LastSwitchTime = Now; // reuse the switch flash as a blink

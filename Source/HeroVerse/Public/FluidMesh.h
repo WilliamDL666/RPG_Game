@@ -34,9 +34,15 @@ public:
 	FVector2D WantLean = FVector2D::ZeroVector;
 	/** Degrees the head looks away from the chest: X yaw to the right, Y pitch up. */
 	FVector2D WantLook = FVector2D::ZeroVector;
+	/**
+	 * Points an arm at a place in the world, over whatever clip plays. Hand 0 is the right one. Stretch 1 is a straight arm, 0.5 a hand
+	 * held close to the shoulder. Call it every tick; the arm eases there, and back into the clip once the calls stop.
+	 */
+	void Reach(int32 Hand, const FVector& At, float Stretch = 1.f);
 
 private:
 	void Refine();
+	void Extend();
 	void PrepareBones(int32 Num);
 
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> Twin;
@@ -52,4 +58,7 @@ private:
 	float LastPosition = 0.f, Settling = 0.f, HalfLife = 0.06f, Legs = 0.f, Free = 0.f;
 	FVector2D Lean = FVector2D::ZeroVector, Look = FVector2D::ZeroVector;
 	int32 Hip = INDEX_NONE;
+
+	struct FReach { FVector At = FVector::ZeroVector, Way = FVector::ZeroVector; float Stretch = 1.f, Bent = 1.f, Amount = 0.f; uint64 Frame = 0; };
+	FReach Arms[2];
 };

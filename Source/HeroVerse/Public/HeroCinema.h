@@ -12,7 +12,8 @@ enum class EHeroShot : uint8
 	Rise,   // low in front, looking up: big casts and transformations
 	Sky,    // low behind, looking past the hero at what is coming down
 	Side,   // three-quarter profile, drifting past
-	Strike  // over the shoulder and tight: the blow that ends a fight
+	Strike, // over the shoulder and tight: the blow that ends a fight
+	Arrival // from the kerb behind the hero, up at what is coming down (Other), and down with it
 };
 
 /**
@@ -36,6 +37,8 @@ public:
 	/** Slow motion for Seconds of real time, easing back to normal at the end. bReward: part of play (a perfect dodge), whatever the setting. */
 	void Slow(float Speed, float Seconds, bool bReward = false);
 	float GetTrauma() const { return Trauma; }
+	/** Holds the motion blur down for this frame, 0..1: for something fast that has to stay readable. */
+	void Still(float Amount) { Calm = FMath::Max(Calm, Amount); }
 	/** Bends light round a place for this frame, like a lens: call it every tick while it lasts. */
 	void Warp(const FVector& At, float Radius, float Strength) { WarpAt = At; WarpSize = FVector2D(Radius, Strength); WarpFrame = GFrameCounter; }
 	/** Air shaking over a fire this frame. The strongest one in view wins. Strength 1 is a burning crater. */
@@ -61,9 +64,10 @@ private:
 	void Light(const FVector& Subject, const FVector& Eye, float Size, float Amount);
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> Specks;
 	UPROPERTY() TObjectPtr<class UDecalComponent> Stain;
+	UPROPERTY() TArray<TObjectPtr<UObject>> Kept; // effect assets: without a reference they go after a minute, and the next cast starts with the grey default material
 	double Opened = 0.;
 	bool bRehearsing = true;
-	float Glide = 0.f;
+	float Glide = 0.f, Calm = 0.f;
 	TArray<FShock> Shocks;
 	float Trauma = 0.f, ShakeTime = 0.f;
 	float Smear = 0.f;

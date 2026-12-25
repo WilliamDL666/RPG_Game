@@ -4,7 +4,7 @@
 #include "HeroCharacter.h"
 #include "Hero_Swinger.generated.h"
 
-class UStaticMeshComponent;
+class AFiberLoom;
 
 /**
  * Web-swinger. Hold RMB to attach a web line to a building and swing.
@@ -16,6 +16,7 @@ UCLASS()
 class HEROVERSE_API AHero_Swinger : public AHeroCharacter
 {
 	GENERATED_BODY()
+	friend class AFiberCast; // moves and poses the hero while a filament power plays out (FiberCast.cpp)
 
 public:
 	AHero_Swinger();
@@ -91,10 +92,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Hero|Swing")
 	TObjectPtr<UAnimSequence> SwingAnim;
 
-	UPROPERTY(VisibleAnywhere, Category = "Hero|Swing")
-	TObjectPtr<UStaticMeshComponent> WebLine;
+	/** Whole-body poses for the filament powers: on guard, leaning back into the line, low with the feet wide. */
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Stances;
 
-	/** Bone the web shoots from. */
+	/** Bone the line shoots from. */
 	UPROPERTY(EditDefaultsOnly, Category = "Hero|Swing")
 	FName WebHandBone = TEXT("hand_r");
 
@@ -109,8 +110,15 @@ private:
 	void TickClimb(float DeltaSeconds);
 	void JumpOffWall();
 
-	void ShowWeb(const FVector& Target);
-	void HideWeb();
+	/** Fires a line from the wrist to a place in the city. Hold: lets go this long after it bites; 0 holds on. */
+	int32 FireLine(const FHitResult& At, float Hold, FName Hand);
+	/** Lets go of the swing and zip lines: they recoil and fray away. */
+	void DropLines();
+	int32 SwingLine = 0, ZipLine = 0, ZipLine2 = 0; // numbers in the loom; a zip has one from each hand
+	FVector ZipPoint = FVector::ZeroVector, ZipSide = FVector::ZeroVector; // between the two, and from there to the right one
+	float ZipLeft = 0.f;
+	float Sidestep = 0.f, Slid = 0.f; // how far the camera is asked to stand to the right of its place, and how far it does
+	FVector BoomHome = FVector::ZeroVector;
 
 	bool bWantsSwing = false;
 	bool bSwinging = false;
@@ -133,8 +141,4 @@ private:
 	FVector ClimbFacing = FVector::UpVector;
 	float WallPushTime = 0.f;
 	float NoClimbUntil = 0.f;
-
-	/** Web pull/zip lines are shown briefly after the ability fires. */
-	FVector FlashWebTarget = FVector::ZeroVector;
-	float FlashWebUntil = 0.f;
 };

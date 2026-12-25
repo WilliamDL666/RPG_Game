@@ -40,6 +40,7 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInterface> WetMaterial;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> RainLook;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> WetLook;
+	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> GroundParams;
 
 	EWeather Now = EWeather::Clear;
 	float NextChange = 240.f, NextLookout = 0.f, FightUntil = -1.f;

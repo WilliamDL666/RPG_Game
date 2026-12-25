@@ -29,25 +29,7 @@ void APowerEffect::DrawStrike(FPowerCanvas& C)
 		Glow(Palm,Hue,2.6f*K,205.f);
 		return;
 	}
-	if(Mode==EPowerEffect::Implode)
-	{
-		const float U=Clamp01(T/.43f);
-		const float Pulse=1.f-Ease(T/.27f);
-		const FVector X=C.Right,Y=(C.Up*.26+Direction).GetSafeNormal();
-		C.Flare(P,301.f,Lilac,Pulse,.24f);
-		C.Flare(P,153.f,Violet,Pulse);
-		for(int32 I=0;I<14;I++)
-		{
-			C.Flow(20,23.f,Violet,.74f*(1-U),[&](float V){
-				const float D=U+(1.f-U)*V*.76f;
-				return P+Plane(I*2.4f+D*2.4f,X,Y)*(D*471.f)+Up*(D*(Rnd(I)-.52f)*221.f);
-			},.93f);
-		}
-		if(!bMarked) { bMarked=true; Blast(GetWorld(),P,210.f,EBlastHue::Violet,false); AHeroCinema::Impact(this,P,1.3f); }
-		C.Embers(P,50,1500.f,T,Lilac,FVector::ZeroVector,P.Z-170.f,2,.6f);
-		Glow(P,Violet,9.f*Pulse,800.f);
-		return;
-	}
+	if(Mode==EPowerEffect::Implode) {DrawRupture(C); return;}
 	if(Mode==EPowerEffect::Swipe)
 	{
 		if(!Source.IsValid() || ActiveJoint.IsNone()) {Finish(); return;}

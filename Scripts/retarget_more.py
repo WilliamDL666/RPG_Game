@@ -11,7 +11,8 @@ SRC, OUT, SUFFIX = "/Game/MartialArtsFightGame/Anims", "/Game/MartialArtsFightGa
 MORE = ["Volume2/attacks_kick4", "Volume2/attacks_kick5", "Volume2/attacks_Jump_kick02"] + ["Volume2/attacks_combo%d" % i for i in range(1, 8)] + [
     "Volume1/Volume1_combo", "Volume1/Volume1_MT_kick01", "Volume1/Volume1_MT_kick02", "Volume1/Volume1_MT_kneekick01", "Volume1/Volume1_MT_Elbow_L",
     "Volume2/Inplace_Jump_atk1", "Volume2/Inplace_Jump_atk2", "Volume2/Inplace_Jump_atk3", "Volume2/Inplace_Jump_atk4",
-    "Volume2/Inplace_Jump3", "Volume2/Inplace_Jump4", "Volume2/Inplace_Jump5", "Volume2/down_roll_front_rise", "Volume2/idle03"]
+    "Volume2/Inplace_Jump3", "Volume2/Inplace_Jump4", "Volume2/Inplace_Jump5", "Volume2/down_roll_front_rise", "Volume2/idle03",
+    "Volume2/knockdown_up_03", "Volume2/down_rise_Inplace2", "Volume2/down_down_rise_Inplace"]
 eal = unreal.EditorAssetLibrary
 registry = unreal.AssetRegistryHelpers.get_asset_registry()
 ue4 = unreal.load_asset(SRC + "/Skeleton/SK_Mannequin")

@@ -5,7 +5,10 @@ $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Out = Join-Path $Root 'Saved\Shots'
 $editor = 'F:\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor.exe'
-$active = Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'UnrealEditor%' OR Name LIKE 'HeroVerse%'"
+$filter = "Name LIKE 'UnrealEditor%' OR Name LIKE 'HeroVerse%'"
+# A process that is shutting down has no command line any more: give the last run up to three minutes to disappear.
+for ($i = 0; $i -lt 90 -and @(Get-CimInstance Win32_Process -Filter $filter | Where-Object { !$_.CommandLine }).Count; ++$i) { Start-Sleep 2 }
+$active = Get-CimInstance -ClassName Win32_Process -Filter $filter
 foreach ($proc in $active) {
   if ($proc.Name -like 'HeroVerse*' -or !$proc.CommandLine -or $proc.CommandLine -match 'HeroVerse(\.uproject)?\b') {
     throw "A game or editor may be in use (PID $($proc.ProcessId)). No processes were closed."
@@ -38,7 +41,7 @@ if (!$KeepOpen) {
 }
 $logName = 'HeroTest-'+(Get-Date -Format yyyyMMdd-HHmmss-fff)+'.log'
 $log = Join-Path $Root "Saved\Logs\$logName"
-$map = if ($Prototype) { '/Game/Maps/CityPrototype' } else { '' }
+$map = if ($Prototype) { '/Game/Maps/CityPrototype' } elseif ($env:HV_MAP) { $env:HV_MAP } else { '' }   # HV_MAP=/Game/Maps/NYC_Manhattan tries another level
 $argsLine = "`"$Root\HeroVerse.uproject`" $map -game -corelimit=6 -windowed -ResX=1600 -ResY=900 -ForceRes -nosplash -log=$logName -HvTestClock -HvScript=`"$commands`" $Extra"
 $start = [DateTime]::UtcNow
 if ($KeepOpen) {
@@ -47,7 +50,7 @@ if ($KeepOpen) {
   $game = Start-Process -FilePath $editor -ArgumentList "$argsLine -RenderOffscreen -unattended" -PassThru -WindowStyle Hidden
 }
 Write-Output "HeroVerse test PID $($game.Id), log $log"
-$until = (Get-Date).AddMinutes(8)
+$until = (Get-Date).AddMinutes(20)
 try {
   while (!$game.HasExited -and (Get-Date) -lt $until) {
     if ($KeepOpen -and (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -SimpleMatch -Pattern "HeroVerse: script $($timeline[-1].Action)" -Quiet)) {

@@ -83,6 +83,8 @@ public:
 	AHeroCharacter();
 
 	virtual void Tick(float DeltaSeconds) override;
+	/** Below the map's kill height an actor is destroyed, and the player with it. The controller puts the hero back instead. */
+	virtual void FellOutOfWorld(const UDamageType& Cause) override {}
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero")
 	FText HeroName;

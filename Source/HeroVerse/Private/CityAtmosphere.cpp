@@ -8,6 +8,8 @@
 #include "EngineUtils.h"
 #include "HeroCharacter.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "Sound/SoundWave.h"
@@ -67,6 +69,7 @@ void ACityAtmosphere::BeginPlay()
 	// Loaded here, not in the constructor: Scripts/build_weather.py cannot rebuild a material a class default holds on to.
 	RainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HeroVerse/Materials/M_Rain.M_Rain"));
 	WetMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HeroVerse/Materials/M_Wet.M_Wet"));
+	GroundParams = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/City/Ground/MPC_Ground.MPC_Ground"));
 	if (RainMaterial)
 	{
 		BuildRain();
@@ -181,6 +184,14 @@ void ACityAtmosphere::TickWeather(float DeltaSeconds)
 	// Streets soak quickly and dry slowly.
 	Damp = FMath::FInterpConstantTo(Damp, Rain > 0.15f ? 1.f : 0.f, DeltaSeconds, Rain > 0.15f ? 0.12f : 0.02f);
 
+	if (GroundParams)
+	{
+		// The new streets carry their own water (MPC_Ground): all but dry by day, a little damp in the evening, standing puddles in the rain.
+		const ACityClock* Sky = ACityClock::Get(GetWorld());
+		const float Hour = Sky ? Sky->GetHour() : 12.f;
+		const float Fair = FMath::Lerp(0.04f, 0.12f, FMath::Max(FMath::SmoothStep(15.f, 18.5f, Hour), 1.f - FMath::SmoothStep(5.f, 8.f, Hour)));
+		UKismetMaterialLibrary::SetScalarParameterValue(this, GroundParams, TEXT("Wet"), FMath::Max(Fair, Damp));
+	}
 	if (ACityClock* Clock = ACityClock::Get(GetWorld())) { Clock->SetWeather(Rain, Fog); }
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (!Camera) { return; }

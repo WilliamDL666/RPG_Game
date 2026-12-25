@@ -3,15 +3,16 @@
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "EnemyCharacter.h"
+#include "FiberLine.h"
+#include "FluidMesh.h"
 #include "HeroCombat.h"
 #include "HeroFX.h"
-#include "PowerEffect.h"
-#include "HeroVisuals.h"
+#include "HeroSettings.h"
 #include "UObject/ConstructorHelpers.h"
 
 AHero_Swinger::AHero_Swinger()
@@ -52,6 +53,7 @@ AHero_Swinger::AHero_Swinger()
 	SetCombo({ TEXT("attacks_kick1"), TEXT("attacks_kick2"), TEXT("attacks_Jump_kick01") }, { 10.f, 12.f, 20.f });
 	AirAttackAnim = HeroCombat::FindMartialAnim(TEXT("Volume1_MT_airspinkick"));
 	AttackPlayRate = 1.9f;
+	Stances = { HeroCombat::FindMartialAnim(TEXT("idle03")), HeroCombat::FindMartialAnim(TEXT("attacks_punch3")), HeroCombat::FindMartialAnim(TEXT("attacks_combo7")) };
 	SetUIArt(TEXT("SpiderMan"), { TEXT("WebPull"), TEXT("WebDash"), TEXT("WebBind"), TEXT("WebBurst") });
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"));
@@ -65,22 +67,13 @@ AHero_Swinger::AHero_Swinger()
 	if (CrawlIdle.Succeeded()) { WallIdleAnim = CrawlIdle.Object; }
 	if (Crawl.Succeeded()) { WallMoveAnim = Crawl.Object; }
 	SwingAnim = Swing.Object;
-
-	WebLine = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WebLine"));
-	WebLine->SetupAttachment(RootComponent);
-	WebLine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	WebLine->SetCastShadow(false);
-	WebLine->SetUsingAbsoluteLocation(true);
-	WebLine->SetUsingAbsoluteRotation(true);
-	WebLine->SetUsingAbsoluteScale(true);
-	WebLine->SetHiddenInGame(true);
 }
 
 void AHero_Swinger::BeginPlay()
 {
 	Super::BeginPlay();
-	WebLine->SetStaticMesh(HeroVisuals::Cylinder());
-	WebLine->SetMaterial(0, HeroVisuals::MakeGlow(this, FLinearColor(0.9f, 0.95f, 1.f), 1.5f));
+	AFiberLoom::Get(this); // its buffers are made now, not at the first shot
+	BoomHome = CameraBoom->SocketOffset;
 }
 
 // ---------------------------------------------------------------------------
@@ -145,11 +138,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 		// Web Pull: yank the enemy under the crosshair to you (stunned), or failing that a loose prop.
 		if (ACombatCharacter* Enemy = FindTargetInFront(2500.f, 0.75f); Enemy && !Enemy->IsMassive())
 		{
-			const FVector ToHero = GetActorLocation() - Enemy->GetActorLocation();
-			FCombatHit Hit = MakeHit(8.f, 1.2f);
-			Hit.Knockback = ToHero.GetSafeNormal2D() * FMath::Min(ToHero.Size() * 2.f, 2400.f) + FVector(0.f, 0.f, 350.f);
-			Enemy->ReceiveHit(Hit, this);
-			APowerEffect::Play(EPowerEffect::Pull,this,GetActorLocation(),.51f,Enemy->GetRootComponent());
+			AFiberCast::Pull(this, Enemy, nullptr, MakeHit(8.f, 1.7f)); // the throw itself is worked out when the line pulls
 			return true;
 		}
 
@@ -181,9 +170,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 		{
 			return false;
 		}
-		const FVector ToHero = Origin - Best->GetComponentLocation();
-		Best->AddImpulse(ToHero.GetSafeNormal() * FMath::Min(ToHero.Size() * 1.5f, 2500.f) + FVector(0.f, 0.f, 400.f), NAME_None, true);
-		APowerEffect::Play(EPowerEffect::Pull,this,Origin,.51f,Best);
+		AFiberCast::Pull(this, nullptr, Best, FCombatHit());
 		return true;
 	}
 
@@ -200,29 +187,7 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 			StopClimb();
 		}
 		StopSwing(false);
-		const FVector To = Enemy->GetActorLocation() - GetActorLocation();
-		const FVector Dash = To.GetSafeNormal() * FMath::Clamp(To.Size() * 3.5f, 1500.f, 4500.f) + FVector(0.f, 0.f, 200.f);
-		if (InPoweredFlight()) { GetCharacterMovement()->Velocity=Dash; }
-		else { LaunchCharacter(Dash,true,true); }
-		SetInvulnerable(0.4f);
-		APowerEffect::Play(EPowerEffect::Dash,this,GetActorLocation(),.42f,Enemy->GetRootComponent());
-
-		TWeakObjectPtr<AHero_Swinger> Self(this);
-		TWeakObjectPtr<ACombatCharacter> Victim(Enemy);
-		FTimerHandle Handle;
-		GetWorldTimerManager().SetTimer(Handle, [Self, Victim]()
-		{
-			if (!Self.IsValid() || !Victim.IsValid() || FVector::Dist(Self->GetActorLocation(), Victim->GetActorLocation()) > 450.f)
-			{
-				return;
-			}
-			FCombatHit Kick = Self->MakeHit(20.f, 0.8f);
-			Kick.Knockback = Self->GetVelocity().GetSafeNormal2D() * 1100.f + FVector(0.f, 0.f, 400.f);
-			Kick.HitStop = 0.1f;
-			Victim->ReceiveHit(Kick, Self.Get());
-			APowerEffect::Play(EPowerEffect::Contact,Self.Get(),Victim->GetActorLocation(),.37f);
-			Self->GetCharacterMovement()->Velocity *= 0.2f;
-		}, FMath::Clamp(To.Size() / 3500.f, 0.12f, 0.45f), false);
+		AFiberCast::Dash(this, Enemy, MakeHit(20.f, 0.8f));
 		return true;
 	}
 
@@ -235,26 +200,18 @@ bool AHero_Swinger::PerformAbility(int32 Slot)
 		{
 			return false;
 		}
-		Robot->ReceiveHit(MakeHit(5.f, 0.f), this);
-		Robot->Bind(3.f);
-		APowerEffect::Play(EPowerEffect::Bind,this,GetActorLocation(),3.f,Robot->GetRootComponent());
+		AFiberCast::Bind(this, Robot, MakeHit(5.f, 0.f), 3.f);
 		return true;
 	}
 
 	if (Slot == UltimateSlot)
 	{
-		// Web Burst: webs everything around you.
-		const FVector Center = GetActorLocation();
-		HitArea(Center, 900.f, 25.f, 500.f, 300.f, 1.f);
-		for (ACombatCharacter* Enemy : HeroCombat::FindEnemies(this, Center, 900.f))
+		// Web Burst: everything around you is caught, hauled in and held up; the blow lands when the lines break.
+		TWeakObjectPtr<AHero_Swinger> Self(this);
+		AFiberCast::Burst(this, 1100.f, [Self]()
 		{
-			if (AEnemyCharacter* Robot = Cast<AEnemyCharacter>(Enemy))
-			{
-				Robot->Bind(4.f);
-			}
-			APowerEffect::Play(EPowerEffect::Cocoon,this,Center,4.f,Enemy->GetRootComponent());
-		}
-		APowerEffect::Play(EPowerEffect::WebField,this,Center-FVector(0,0,84.f),1.46f);
+			if (Self.IsValid()) { Self->HitArea(Self->GetActorLocation(), 1100.f, 25.f, 750.f, 260.f, 2.2f); }
+		});
 		return true;
 	}
 
@@ -286,8 +243,23 @@ void AHero_Swinger::HandleZip()
 	const FVector ToTarget = Arrive - GetActorLocation();
 	const FVector Launch = ToTarget.GetSafeNormal() * FMath::Clamp(ToTarget.Size() * 1.2f, 1200.f, 3200.f) + FVector(0.f, 0.f, 350.f);
 	LaunchCharacter(Launch, true, true);
-	FlashWebTarget = Target;
-	FlashWebUntil = Now + 0.25f;
+	if (AFiberLoom* Loom = AFiberLoom::Get(this))
+	{
+		// One from each hand, to either side of the place he aims at.
+		ZipPoint = Target;
+		ZipSide = GetCameraRight() * FMath::Clamp(ToTarget.Size() * 0.06f, 60.f, 170.f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZipTrace), false, this);
+		const FVector Eye = GetActorLocation();
+		for (int32 I = 0; I < 2; ++I)
+		{
+			FHitResult Bite;
+			const FVector Way = Target + ZipSide * (I ? -1.f : 1.f) - Eye;
+			const bool bFound = GetWorld()->LineTraceSingleByChannel(Bite, Eye, Eye + Way * 1.25f, ECC_Visibility, Params) && Bite.Distance > 0.7f * Way.Size();
+			(I ? ZipLine2 : ZipLine) = FireLine(bFound ? Bite : Hit, 0.f, I ? FName(TEXT("hand_l")) : WebHandBone);
+			Loom->SetLoad(I ? ZipLine2 : ZipLine, 1.4f);
+		}
+		ZipLeft = 0.75f;
+	}
 }
 
 void AHero_Swinger::HandleDive(bool bPressed)
@@ -368,6 +340,8 @@ bool AHero_Swinger::TryAttach()
 			&& Hit.ImpactPoint.Z > Start.Z + MinAnchorHeight)
 		{
 			Anchor = Hit.ImpactPoint;
+			DropLines();
+			SwingLine = FireLine(Hit, 0.f, WebHandBone);
 			RopeLength = FMath::Max(FVector::Dist(Start, Anchor) * 0.9f, 300.f);
 			bSwinging = true;
 			GetCharacterMovement()->bOrientRotationToMovement = false;
@@ -391,7 +365,7 @@ void AHero_Swinger::StopSwing(bool bBoost)
 		return;
 	}
 	bSwinging = false;
-	HideWeb();
+	DropLines();
 	if (SwingAnim && !bClimbing)
 	{
 		ClearOverrideAnim();
@@ -433,6 +407,7 @@ void AHero_Swinger::TickSwing(float DeltaSeconds)
 		const FQuat Want = Hang * FRotator(0.f, -90.f, 0.f).Quaternion();
 		const FQuat Now = FQuat::Slerp(GetMesh()->GetComponentQuat(), Want, FMath::Clamp(DeltaSeconds * 8.f, 0.f, 1.f));
 		GetMesh()->SetWorldLocationAndRotation(GetActorLocation() + Now.RotateVector(FVector(0.f, 0.f, -96.f)), Now);
+		if (UFluidMesh* Body = Cast<UFluidMesh>(GetMesh())) { Body->Reach(0, Anchor); } // the hand is where the line is
 	}
 
 	const FVector Location = GetActorLocation();
@@ -468,27 +443,40 @@ void AHero_Swinger::TickSwing(float DeltaSeconds)
 		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Target, DeltaSeconds, 8.f));
 	}
 
-	ShowWeb(Anchor);
-}
-
-void AHero_Swinger::ShowWeb(const FVector& Target)
-{
-	const FVector Hand = GetMesh()->GetSocketLocation(WebHandBone);
-	const FVector Dir = Target - Hand;
-	const float Length = Dir.Size();
-	if (Length < 1.f)
+	if (AFiberLoom* Loom = AFiberLoom::Get(this))
 	{
-		return;
+		// Heavier at the bottom of the swing, where it glows; slack at the top, where it sags.
+		const float Weight = Dist > RopeLength ? FMath::Clamp(float(Velocity.SizeSquared()) / FMath::Max(Dist, 300.f) / 2600.f, 0.15f, 1.1f) : 0.f;
+		Loom->SetLoad(SwingLine, 0.25f + Weight);
+		Loom->SetSlack(SwingLine, FMath::Clamp(RopeLength - Dist, 0.f, 260.f));
 	}
-	// Engine cylinder: 100 cm tall along Z, pivot in the middle.
-	WebLine->SetWorldLocationAndRotation((Hand + Target) * 0.5f, FRotationMatrix::MakeFromZ(Dir / Length).ToQuat());
-	WebLine->SetWorldScale3D(FVector(0.025f, 0.025f, Length / 100.f));
-	WebLine->SetHiddenInGame(false);
 }
 
-void AHero_Swinger::HideWeb()
+int32 AHero_Swinger::FireLine(const FHitResult& At, float Hold, FName Hand)
 {
-	WebLine->SetHiddenInGame(true);
+	AFiberLoom* Loom = AFiberLoom::Get(this);
+	if (!Loom)
+	{
+		return 0;
+	}
+	FFiberShot Shot;
+	Shot.From = FFiberEnd::On(GetMesh(), Hand, GetMesh()->GetSocketLocation(Hand));
+	const UPrimitiveComponent* Part = At.GetComponent();
+	Shot.To = Part && Part->Mobility == EComponentMobility::Movable ? FFiberEnd::On(Part, NAME_None, At.ImpactPoint) : FFiberEnd::World(At.ImpactPoint);
+	Shot.Normal = At.ImpactNormal;
+	Shot.Roots = 60.f;
+	Shot.Hold = Hold;
+	return Loom->Shoot(Shot);
+}
+
+void AHero_Swinger::DropLines()
+{
+	if (AFiberLoom* Loom = SwingLine || ZipLine || ZipLine2 ? AFiberLoom::Get(this) : nullptr)
+	{
+		Loom->Release(SwingLine, 0.8f);
+		Loom->Release(ZipLine, 0.6f);
+		Loom->Release(ZipLine2, 0.6f);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -710,12 +698,22 @@ void AHero_Swinger::ReleaseTraversal()
 	bWantsSwing = bDiving = false;
 	if (bClimbing) { StopClimb(); }
 	StopSwing(false);
-	HideWeb();
+	DropLines();
 }
 
 void AHero_Swinger::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// The camera slides over while a filament power is played, so that its lines are seen from the side.
+	const float Aside = FHeroSettings::Get().bCinematic ? Sidestep : 0.f;
+	if (Aside > 0.f || Slid > 0.f)
+	{
+		Slid = FMath::FInterpTo(Slid, Aside, DeltaSeconds, Aside > Slid ? 9.f : 4.f);
+		if (Aside <= 0.f && Slid < 0.5f) { Slid = 0.f; }
+		CameraBoom->SocketOffset = BoomHome + FVector(0.f, Slid, Slid * 0.12f);
+		Sidestep = 0.f; // whoever wants it asks again every frame
+	}
 
 	const UWorld* World = GetWorld();
 
@@ -758,13 +756,15 @@ void AHero_Swinger::Tick(float DeltaSeconds)
 	{
 		TickSwing(DeltaSeconds);
 	}
-	else if (World->GetTimeSeconds() < FlashWebUntil)
+	else if (UFluidMesh* Body = ZipLine ? Cast<UFluidMesh>(GetMesh()) : nullptr; Body && ZipLeft > 0.2f && FVector::DistSquared(GetActorLocation(), ZipPoint) > FMath::Square(500.f))
 	{
-		ShowWeb(FlashWebTarget);
+		ZipLeft -= DeltaSeconds;
+		Sidestep = 60.f;
+		for (int32 I = 0; I < 2; ++I) { Body->Reach(I, ZipPoint + ZipSide * (I ? -1.f : 1.f) + FVector(0.f, 0.f, 60.f)); }
 	}
-	else
+	else if (ZipLine && ((ZipLeft -= DeltaSeconds) <= 0.f || FVector::DistSquared(GetActorLocation(), ZipPoint) < FMath::Square(330.f)))
 	{
-		HideWeb();
+		DropLines();
 	}
 }
 

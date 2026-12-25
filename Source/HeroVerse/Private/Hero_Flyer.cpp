@@ -3,6 +3,7 @@
 #include "Engine/SkeletalMesh.h"
 
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -114,6 +115,7 @@ AHero_Flyer::AHero_Flyer()
 			{ 11.f, 12.f, 16.f, 18.f, 28.f });
 		AirAttackAnim = HeroCombat::FindMartialAnim(TEXT("Volume1_MT_airspinkick"));
 		StompAnim = HeroCombat::FindMartialAnim(TEXT("Volume1_footpress"));
+		HeroLandingAnim = HeroCombat::FindMartialAnim(TEXT("Inplace_Jump3"));
 		CannonAnim = HeroCombat::FindMartialAnim(TEXT("Volume1_jab_cross"));
 		BeamAnim = HeroCombat::FindMartialAnim(TEXT("attacks_punch_chargestyle"));
 		RamAnim = HeroCombat::FindMartialAnim(TEXT("attacks_Jump_kick01"));
@@ -778,8 +780,22 @@ void AHero_Flyer::SetParked(bool bOnPad, bool bJets)
 void AHero_Flyer::TouchDown()
 {
 	SetParked(true);
+	HitArea(GetFeet(), 620.f, 16.f, 1100.f, 520.f, 1.f);
 	AHeroFX::Sound(GetWorld(),GetFeet(),EHeroCue::Drop);
 	AHeroFX::Sparks(GetWorld(),GetFeet(),ESpark::Burst,.97f);
+}
+
+void AHero_Flyer::PoseArrival(float Seconds, float Rise)
+{
+	if (!HeroLandingAnim) { return; }
+	USkeletalMeshComponent* Body = GetMesh();
+	UAnimSingleNodeInstance* Node = Body->GetSingleNodeInstance();
+	if (!Node || Node->GetCurrentAsset() != HeroLandingAnim) { PlayPose(HeroLandingAnim, false); }
+	Body->SetPlayRate(0.f);
+	const float Frame = Seconds < 0.f ? FMath::GetMappedRangeValueClamped(FVector2f(-0.30f, 0.f), FVector2f(40.f, 49.f), Seconds)
+		: Seconds < Rise ? FMath::Lerp(49.f, 56.5f, 1.f - FMath::Exp(-Seconds * 13.f)) : FMath::GetMappedRangeValueClamped(FVector2f(0.f, 0.62f), FVector2f(56.5f, 64.f), Seconds - Rise);
+	Body->SetPosition(Frame / 60.f, false);
+	if (Seconds >= Rise + 0.62f) { PlayPose(FlightAnim, true); }
 }
 
 void AHero_Flyer::Hatch(bool bOpen)

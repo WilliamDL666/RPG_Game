@@ -12,6 +12,7 @@
 #include "HeroCombat.h"
 #include "HeroFX.h"
 #include "PowerEffect.h"
+#include "StreetTraffic.h"
 #include "TimeStop.h"
 #include "TimerManager.h"
 
@@ -71,6 +72,11 @@ bool AHero_Prime::ToggleLift()
 			HeldEnemy=Enemy;
 			HeldBody.Reset();
 		}
+	}
+	if (AStreetTraffic* Traffic=AStreetTraffic::Get(GetWorld()))
+	{
+		// Failing a better aim at something loose, a car straight out of the traffic.
+		if (UPrimitiveComponent* Car=Traffic->Lift(Eye,Dir,2600.f,Best,this)) { HeldBody=Car; HeldEnemy.Reset(); }
 	}
 	if (!HeldBody.IsValid() && !HeldEnemy.IsValid()) { return false; }
 	HoldTime=5.5f;
@@ -284,7 +290,9 @@ void AHero_Prime::TickPowers(float Dt)
 			else { ResumeLocomotion(); }
 		}
 	}
-	const FVector Point=GetActorLocation()+Aim*410.f+FVector(0,0,137.f+9*FMath::Sin(HoldTime*4.f));
+	// Something the size of a car is held further out.
+	const float Reach=410.f+(HeldBody.IsValid() ? FMath::Max(0.f,float(HeldBody->Bounds.SphereRadius)-130.f) : 0.f);
+	const FVector Point=GetActorLocation()+Aim*Reach+FVector(0,0,137.f+9*FMath::Sin(HoldTime*4.f));
 	const FVector Current=Enemy ? Enemy->GetActorLocation() : Body->Bounds.Origin;
 	const FVector Toward=((Point-Current)*8.f).GetClampedToMaxSize(2350.f)+GetVelocity();
 	if (Enemy)
@@ -294,7 +302,11 @@ void AHero_Prime::TickPowers(float Dt)
 		Move->SetMovementMode(MOVE_Falling);
 		Move->Velocity=Toward;
 	}
-	else { Body->SetPhysicsLinearVelocity(Toward); }
+	else
+	{
+		Body->SetPhysicsLinearVelocity(Toward);
+		if (AStreetCar* Car=Cast<AStreetCar>(Body->GetOwner())) { Car->Carry(); }
+	}
 }
 
 void AHero_Prime::TickWell(float Dt)
@@ -312,25 +324,30 @@ void AHero_Prime::TickWell(float Dt)
 		if (bLast)
 		{
 			FCombatHit Hit=MakeHit(28.f,.6f);
-			Hit.Knockback=FVector(0,0,460.f);
+			Hit.Knockback=(Enemy->GetActorLocation()-WellCenter).GetSafeNormal2D()*780.f+FVector(0,0,460.f);
 			Enemy->ReceiveHit(Hit,this);
 			continue;
 		}
 		if (auto* Bot=Cast<AEnemyCharacter>(Enemy)) { Bot->Bind(.16f); }
 		auto* Move=Enemy->GetCharacterMovement();
 		Move->SetMovementMode(MOVE_Falling);
-		Move->Velocity=((WellCenter-Enemy->GetActorLocation())*4.5).GetClampedToMaxSize(1650.)+FVector(0,0,92);
+		// Round and round, not straight in: the last stretch is an orbit just outside the disc.
+		const FVector In=WellCenter-Enemy->GetActorLocation();
+		const FVector Round=(FVector::UpVector^In).GetSafeNormal()*FMath::GetMappedRangeValueClamped(FVector2f(120.f,700.f),FVector2f(620.f,430.f),float(In.Size2D()));
+		Move->Velocity=(In.GetSafeNormal()*((In.Size()-165.)*2.6)).GetClampedToMaxSize(1100.)-Round+FVector(0,0,70);
 	}
+	if (AStreetTraffic* Traffic=AStreetTraffic::Get(GetWorld())) { Traffic->Loosen(WellCenter,830.f); }
 	for(auto* Body:LooseBodies(this,WellCenter,830.f))
 	{
 		if (Body==HeldBody.Get() || !VisibleFrom(this,Body->GetOwner(),WellCenter,Body->Bounds.Origin)) { continue; }
-		const FVector V=((WellCenter-Body->Bounds.Origin)*4.).GetClampedToMaxSize(1450.);
-		Body->SetPhysicsLinearVelocity(bLast ? FVector(0,0,220) : V+FVector(0,0,80));
+		const FVector In=WellCenter-Body->Bounds.Origin;
+		const FVector V=(In.GetSafeNormal()*((In.Size()-215.)*3.)).GetClampedToMaxSize(1200.)-(FVector::UpVector^In).GetSafeNormal()*560.;
+		Body->SetPhysicsLinearVelocity(bLast ? -In.GetSafeNormal2D()*760.+FVector(0,0,420) : V+FVector(0,0,80));
 		++Captured;
 	}
 	if (bLast)
 	{
-		APowerEffect::Play(EPowerEffect::Implode,this,WellCenter,.51f);
+		APowerEffect::Play(EPowerEffect::Implode,this,WellCenter,1.7f);
 		AHeroFX::Sound(GetWorld(),WellCenter,EHeroCue::Rupture,.76f);
 		UE_LOG(LogTemp,Log,TEXT("HeroVerse: gravity well finished with %d visible targets"),Captured);
 	}
@@ -363,12 +380,14 @@ void AHero_Prime::ShowCast(int32 Slot)
 		// The showpieces get a framed shot; it ends as the power lands.
 		if (Slot==MeteorFall) { Cam->Shoot(EHeroShot::Sky,this,1.9f,.42f); }
 		else if (Slot==TimeStop) { Cam->Shoot(EHeroShot::Sky,this,1.5f,.5f); }
-		else if (Slot==FrostNova || Slot==WebBurst) { Cam->Shoot(EHeroShot::Side,this,1.f,.34f); }
+		else if (Slot==WebBurst) { Cam->Shoot(EHeroShot::Rise,this,1.3f,.34f); }
 	}
 	const FLinearColor Tone = Slot<=WebBurst ? FLinearColor(.8f,.92f,1.f) : Slot==GravityWell || Slot==Telekinesis ? FLinearColor(.62f,.36f,1.f)
 		: Slot==TimeStop || Slot==MeteorFall ? FLinearColor(1.f,.74f,.26f) : Slot==BladeOrbit || Slot==Aegis ? HeroColor : FLinearColor(.25f,.85f,1.f);
-	AHeroFX::Pattern(GetWorld(),GetMesh()->GetSocketLocation(TEXT("hand_r")),bBig?70.f:42.f,Tone,.26f,EPowerShape::Flare);
-	if (bBig && GetCharacterMovement()->IsMovingOnGround())
+	// These bring their own light and dust; a drawn flare in the hand or ring on the street would only cheapen them.
+	const bool bOwnShow = Slot<=WebBurst || Slot==GravityWell || Slot==MechArmor || Slot==LightningChain || Slot==BladeOrbit || Slot==Aegis || Slot==FrostNova;
+	if (!bOwnShow) { AHeroFX::Pattern(GetWorld(),GetMesh()->GetSocketLocation(TEXT("hand_r")),bBig?70.f:42.f,Tone,.26f,EPowerShape::Flare); }
+	if (bBig && !bOwnShow && GetCharacterMovement()->IsMovingOnGround())
 	{
 		AHeroFX::SpawnShockwave(GetWorld(),GetActorLocation()-FVector(0,0,88),260.f,Tone,.42f);
 	}

@@ -143,6 +143,15 @@ public:
 	/** Test runs only: stands any static mesh in the street, to judge a new model in the game's own light. */
 	UFUNCTION(Exec)
 	void HvPlace(const FString& MeshPath, float X, float Y, float Z, float Yaw = 0.f);
+	/** Test runs only: four copies side by side, each turned a quarter further, to see all sides of a building in one picture. */
+	UFUNCTION(Exec)
+	void HvFaces(const FString& MeshPath, float X, float Y, float Z, float Step = 4200.f);
+	/** Test runs only: measures where the house walls stand along a street that runs in X; the result goes to Saved/Probe.csv. */
+	UFUNCTION(Exec)
+	void HvProbe(float X0, float X1, float Y);
+	/** Test runs only: looks at the city from a fixed point instead of over the hero's shoulder. */
+	UFUNCTION(Exec)
+	void HvEye(float X, float Y, float Z, float Yaw, float Pitch, float Fov = 60.f);
 	UFUNCTION(Exec)
 	void HvLang() { OnLanguage(); }
 	/** Debug: jump to an hour of the day (0-24); a negative value presses the N key. */
@@ -207,6 +216,7 @@ private:
 	TWeakObjectPtr<AHero_Prime> Pilot;
 	TWeakObjectPtr<ACameraActor> DetailView;
 	bool bWalkingToMech = false;
+	bool bMechDown = false; // it has hit the street
 	float WalkTest = 0.f;
 	bool bHatchClosing = false;
 	bool bActorInSeat = false;
@@ -285,6 +295,8 @@ private:
 	TArray<TPair<float, FString>> DebugScript;
 	bool bTestClock = false;
 	float TestTime = 0.f;
+	/** Seconds a free test camera has already waited for materials. */
+	float EyeWait = 0.f;
 
 	uint64 PowersUsedMask = 0;
 	float DistanceTravelled = 0.f;

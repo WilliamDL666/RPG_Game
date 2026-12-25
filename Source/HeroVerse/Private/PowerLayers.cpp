@@ -128,65 +128,7 @@ void APowerEffect::DrawEnergy(FPowerCanvas& C)
 		return;
 	}
 
-	const float Birth=Ease(T/.32f);
-	const float S=Birth*C.Fade;
-	// Cap the projected size when a close-range well sits between
-	// the spring-arm camera and the hero. Combat uses the real world radius.
-	const float Distance=FVector::Dist(C.Eye,P);
-	const float Lens=FMath::Min(1.f,Distance/600.f)*Ease((Distance-40.f)/90.f);
-	const float R=93.f*S*Lens;
-	Core->SetVisibility(Lens>.02f);
-	if(Lens<=.02f) {return;}
-	Core->SetWorldScale3D(FVector(FMath::Max(.001f,R/50.f)));
-	const FVector View=(C.Eye-P).GetSafeNormal();
-	const FVector X=(Up^View).GetSafeNormal(SMALL_NUMBER,C.Right);
-	const FVector Y=(View^X).GetSafeNormal();
-	const FVector A=X.RotateAngleAxis(-12.f,View);
-	const FVector B=(View+.27*Y-A*(A.Dot(View+.27*Y))).GetSafeNormal();
-	for(int32 I=0;I<8;++I)
-	{
-		const float Theta=T*(2.6f+Rnd(I))+I*2.4f;
-		C.Flow(54,21.f*Birth*Lens,I%3?Violet:Lilac,.355f,[&](float U){
-			return P+Plane(Theta-U*3.8f,A,B)*R*(1.04f+I*.146f+.28f*U)+Up*(5.f*Lens*FMath::Sin(U*19.f+I));
-		},.91f);
-	}
-	C.Curve(80,12.f*Lens,Violet,.52f,[&](float U){return P+Plane(U*2*PI,X,Y)*R*1.04;});
-	C.Curve(80,3.8f*Lens,Lilac,.91f,[&](float U){return P+Plane(U*2*PI,X,Y)*R*1.03;});
-	for(int32 I=0;I<27;I++)
-	{
-		const float Q=Rnd(I)*6.28f+T*(1.f+Rnd(I+9)*3.1f);
-		C.Curve(41,Lens*(2.f+6.f*Rnd(I)),I%6?Violet:Lilac,.26f+.31f*Rnd(I+4),[&](float U)
-		{
-			const float D=R*(1.08f+Rnd(7*I)*1.33f+.28f*U);
-			return P+Plane(Q-U*(1.7f+Rnd(I)*2.45f),A,B)*D+Up*((Rnd(6*I)-.5f)*16.f*Lens);
-		},.94f);
-	}
-	for(int32 I=0;I<9;I++)
-	{
-		auto Stream=[&](float U)
-		{
-			const float Angle=I*2.4f-U*3.87f+T*2.1f;
-			return P+Plane(Angle,A,B)*(R*(1.16f+U*U*6.24f))+Up*((Rnd(I+1)-.34f)*U*275.f*Lens);
-		};
-		C.Flow(47,19.5f*Lens,Violet,.39f,Stream,.88f);
-		C.Curve(47,4.1f*Lens,Violet,.66f,Stream,.97f);
-		for(int32 J=0;J<10;J++)
-		{
-			const float Q=1.f-FMath::Frac(Rnd(11*I+J)+T*(.5f+Rnd(J)*.54f));
-			const FVector M=Stream(Q)+Y*((Rnd(I*12+J)-.5f)*89.f*Lens);
-			if(J%3==1) {C.Chip(M,(7.f*Rnd(J)+4.f)*Lens,T*5.f+I,Rock,.9f);}
-			else {C.Thread(M,M+(Stream(Q+.023f)-Stream(Q)),2.6f*Lens,Lilac,.83f,.88f);}
-		}
-	}
-	// Light itself is dragged round it.
-	if(AHeroCinema* Lens2=AHeroCinema::Get(this)) {Lens2->Warp(P,R*1.9f,-.03f*S*Lens);}
-	for(int32 I=0;I<9;++I)
-	{
-		const float V=1.f-FMath::Frac(T*.55f+Rnd(I));
-		C.Blaze(P+Plane(I*.698f+T*2.4f-V*2.6f,A,B)*(R*(1.2f+3.4f*V))+Up*(40.f*Lens*(Rnd(I)-.5f)),(45.f+80.f*V)*Lens,.2f+.35f*V,.55f*(1.f-V),.42f*FMath::Sin(PI*V)*Birth,.05f,I+T*2.f,2,I&1);
-	}
-	C.Streak(P,R*7.f,Violet,.5f*Birth*Lens);
-	Glow(P,Violet,5.f*Birth,900.f);
+	DrawWell(C);
 }
 
 void APowerEffect::DrawMotion(FPowerCanvas& C)
@@ -402,63 +344,7 @@ void APowerEffect::DrawForms(FPowerCanvas& C)
 		Glow(P+Up*(.55f*Height),FLinearColor(1.f,.5f,.18f),4.5f,900.f);
 		return;
 	}
-	// The same landing transform drives the controller's descent and the marks.
-	const float Remaining=1.65f-T;
-	const float Mark=Ease(T/.24f)*Ease((Remaining+.21f)/.31f);
-	const float D=308.f+85.f*(1.f-Ease(T/.47f));
-	for(int32 I=0;I<4;I++)
-	{
-		const FVector X=Circle(I*HALF_PI),Y=Up^X;
-		const FVector Corner=P+(X+Y)*D;
-		for(int32 J=0;J<2;J++)
-		{
-			const FVector A=Corner-(X+Y)*(J*21.f);
-			C.Thread(A,A-X*(146.f-J*62.f),J?4.f:10.f,Amber,Mark);
-			C.Thread(A,A-Y*(146.f-J*62.f),J?4.f:10.f,Amber,Mark);
-		}
-		for(int32 J=0;J<3;J++)
-		{
-			const FVector Tip=P+X*(D+J*41.f+FMath::Fmod(T*98.f,41.f));
-			for(int32 H : {-1,1}) { C.Thread(Tip,Tip+X*28+Y*(36*H),6.f,Gold,(1.f-J*.31f)*Mark); }
-		}
-	}
-	if(Remaining>-.08f && Source.IsValid())
-	{
-		for(int32 I=0;I<2;I++)
-		{
-			const FVector Nozzle=Socket(I?TEXT("foot_l"):TEXT("foot_r"))-Up*18;
-			const float Len=FMath::Clamp(float(Nozzle.Z-P.Z),0.f,369.f+32.f*FMath::Sin(T*71));
-			for(int32 J=0;J<6;J++)
-			{
-				const FVector Offset=Circle(J*2.0944f+T*4.f)*(J?25.f:0.f);
-				C.Thread(Nozzle+Offset,Nozzle-Up*(Len*(1.f-.068f*J))+Offset*1.6,J?19.f:45.f,J?Azure:Ice,.92f,.97f);
-			}
-			C.Flare(Nozzle,123.f,Ice,.76f*Mark);
-			C.Flow(18,62.f,Azure,.89f*Mark,[&](float U){return Nozzle-Up*U*Len;},.8f);
-			C.Glint(Nozzle,72.f,Ice,.87f*Mark);
-		}
-		Glow(P+Up*138,Ice,4.7f*Ease((T-.92f)/.5f),730.f);
-	}
-	if(Remaining<.33f)
-	{
-		const float U=Clamp01((.33f-Remaining)/1.27f);
-		for(int32 I=1;I<=51;I++)
-		{
-			const FVector Dir=Circle(2.4f*I);
-			const FVector At=P+Dir*(100.f+U*(322.f+462.f*Rnd(I)))+Up*(35.f+79.f*U*Rnd(I+8));
-			C.Fog(At,(56.f+U*154.f)*(.67f+.37f*Rnd(I)),Dust*1.34f,.48f*(1.f-U),.26f*FMath::Sin(float(I)),.66f);
-			const float V=Clamp01(-Remaining/(.53f+.37f*Rnd(I)));
-			if(V>0.f && V<1.f) {C.Chip(At+Up*(V*(1-V)*487.f),7.f+12.f*Rnd(6*I),T*6.f+I,Rock,.86f*(1-V));}
-		}
-		if(!bMarked && Remaining<=.02f)
-		{
-			bMarked=true;
-			AGroundScar::Leave(GetWorld(),P+Up*20,460.f,14.f,FLinearColor(1.f,.4f,.08f));
-			AHeroCinema::Impact(this,P+Up*50,1.4f);
-			Billow(GetWorld(),P,1150.f);
-		}
-		if(Remaining<=-.08f) {Glow(P+Up*151,Gold,6.f*(1-U),900.f);}
-	}
+	DrawArrival(C);
 }
 void APowerEffect::Echoes(UAnimSequence* Pose)
 {

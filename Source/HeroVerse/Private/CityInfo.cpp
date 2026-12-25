@@ -1,5 +1,6 @@
 #include "CityInfo.h"
 
+#include "CityBlocks.h"
 #include "CityGenerator.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -24,8 +25,25 @@ void UCityInfo::Scan()
 		return;
 	}
 
-	// An authored city: treat tall, wide static meshes as buildings.
 	float BestTop = -BIG_NUMBER;
+	if (const ACityBlocks* Blocks = ACityBlocks::Get(World); Blocks && !Blocks->Buildings.IsEmpty())
+	{
+		// The city's own list, written when it was built.
+		Buildings = Blocks->Buildings;
+		Bounds = Blocks->Playable;
+		for (const FBox& Box : Buildings)
+		{
+			if (Box.Max.Z > BestTop)
+			{
+				BestTop = Box.Max.Z;
+				TallestRoof = FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Max.Z);
+			}
+		}
+		UE_LOG(LogTemp, Log, TEXT("HeroVerse: %d buildings, playable %s"), Buildings.Num(), *Bounds.ToString());
+		return;
+	}
+
+	// An authored city: treat tall, wide static meshes as buildings.
 	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 	{
 		if (It->ActorHasTag(TEXT("Backdrop")) || It->ActorHasTag(TEXT("HiTech")))
@@ -112,6 +130,7 @@ FVector UCityInfo::PickGroundPoint(const FVector& Around, float MinDist, float M
 		const float Angle = Rng.FRandRange(0.f, 2.f * PI);
 		const float Dist = Rng.FRandRange(MinDist, MaxDist);
 		const FVector Probe = Around + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Dist;
+		if (Bounds.IsValid && !Generator.IsValid() && !Bounds.IsInsideXY(Probe)) { continue; }
 		FHitResult Hit;
 		// Drop from well above; the first hit must be open ground near the reference height, not a roof.
 		if (World->LineTraceSingleByChannel(Hit, Probe + FVector(0.f, 0.f, 8000.f), Probe - FVector(0.f, 0.f, 8000.f), ECC_Visibility, Params)

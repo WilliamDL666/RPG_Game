@@ -14,7 +14,7 @@ enum class EPowerEffect : uint8
 	Pull, Dash, Bind, Cocoon, WebField, Contact, Disc, Beam, Quake, Gravity,
 	Clock, Blink, Growth, Landing, Lift, Flight,
 	Swipe, Strike, KineticTrail, KineticImpact, Charge, Implode,
-	Bolt, Meteor, Blades, Aegis, Frost, SuitUp, Blast, Sparks, Billow
+	Bolt, Meteor, Blades, Aegis, Frost, SuitUp, Blast, Sparks, Billow, Burn
 };
 
 /** Colour of the simulated fire. */
@@ -62,13 +62,20 @@ public:
 	static APowerEffect* Shower(UWorld* World, const FVector& At, const FVector& Dir, float Size);
 	/** Street dust thrown outwards from a point; hangs in the air long after the blow. Size is how far it gets, in cm. */
 	static APowerEffect* Billow(UWorld* World, const FVector& At, float Size, const FVector& Normal = FVector::UpVector);
+	/** Something burning: flames at Spot on Body (in its own space) that follow it, and a column of smoke left behind. Size is the flames' height in cm. */
+	static APowerEffect* Ablaze(AActor* What, USceneComponent* Body, const FVector& Spot, float Size, float Seconds);
 	/** The materials every effect needs, for loading them before the first cast. */
 	static TArray<UMaterialInterface*> Materials();
 	void Finish(float Seconds = .17f);
-	/** Lights up the dome where something struck it. */
+	/** Lights up the dome where something struck it, or sends the nearest blade at it. */
 	void Struck(const FVector& From);
 	/** Seconds from a meteor appearing in the sky to it hitting the ground. */
 	static constexpr float MeteorFall = .62f;
+	/** The mech's arrival, in seconds from the call: how long it falls, when it hits, when it gets up; and how high it starts, in cm. */
+	static constexpr float MechFall = .58f;
+	static constexpr float MechHit = 1.05f;
+	static constexpr float MechRise = 2.35f;
+	static constexpr float MechSky = 9000.f;
 	void SetHue(const FLinearColor& Color) { AuraHue=Color; }
 	void TrackJoint(FName Joint) { ActiveJoint=Joint; }
 	virtual void Tick(float DeltaSeconds) override;
@@ -108,6 +115,7 @@ private:
 	/** Hands the smoke this moment's sun, sky and the effect's own light. */
 	void LightSmoke();
 	void DrawBillow(struct FPowerCanvas& Canvas);
+	void DrawBurn(struct FPowerCanvas& Canvas);
 	void Burst(struct FPowerCanvas& Canvas, const FVector& At, float Size, float Q, EBlastHue Hue, bool bGround, int32 Seed);
 	void DrawSparks(struct FPowerCanvas& Canvas);
 	void DrawBlast(struct FPowerCanvas& Canvas);
@@ -118,11 +126,23 @@ private:
 	FVector Socket(FName Joint) const;
 	void Trail(struct FPowerCanvas& Canvas, int32 Index, FVector At, FVector Back, float Width, float Life, FLinearColor Tint);
 	void DrawWeb(struct FPowerCanvas& Canvas);
+	void DrawFiber(struct FPowerCanvas& Canvas); // PowerFiber.cpp
 	void DrawEnergy(struct FPowerCanvas& Canvas);
 	void DrawForms(struct FPowerCanvas& Canvas);
 	void DrawMotion(struct FPowerCanvas& Canvas);
 	void DrawArcana(struct FPowerCanvas& Canvas);
 	void DrawStrike(struct FPowerCanvas& Canvas);
+	/** Meshes, decals and extra ribbons for the powers in Arcana*.cpp; made on first use. */
+	UPROPERTY() TObjectPtr<class UArcanaKit> Kit;
+	class UArcanaKit& Tools();
+	void DrawAegis(struct FPowerCanvas& Canvas);
+	void DrawBlades(struct FPowerCanvas& Canvas);
+	void DrawBolt(struct FPowerCanvas& Canvas);
+	void DrawFrost(struct FPowerCanvas& Canvas);
+	void DrawWell(struct FPowerCanvas& Canvas);
+	void DrawRupture(struct FPowerCanvas& Canvas);
+	void DrawArrival(struct FPowerCanvas& Canvas);
+	FVector WellAxis(const struct FPowerCanvas& Canvas);
 	FName ActiveJoint;
 	FLinearColor AuraHue=FLinearColor(.21f,.87f,1.f);
 };

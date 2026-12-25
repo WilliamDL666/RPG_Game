@@ -36,10 +36,11 @@ private:
 
 	/** Pedestrians kept around the player; far, unseen ones are moved back near the player. */
 	UPROPERTY(EditDefaultsOnly, Category = "World")
-	int32 CivilianCount = 28;
+	int32 CivilianCount = 60;
 
 	void ManageCrowd();
 	FTimerHandle CrowdTimer;
+	FVector CrowdCenter = FVector::ZeroVector;
 	FRandomStream CrowdRng;
 
 	void SpawnSquad(const FVector& Center);

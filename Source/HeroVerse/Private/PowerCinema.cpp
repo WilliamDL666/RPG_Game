@@ -177,3 +177,45 @@ APowerEffect* APowerEffect::Shower(UWorld* World, const FVector& At, const FVect
 	Fx->Setup(nullptr);
 	return Fx;
 }
+
+APowerEffect* APowerEffect::Ablaze(AActor* What, USceneComponent* Body, const FVector& Spot, float Size, float Seconds)
+{
+	APowerEffect* Fx = What && Body ? Loose(What->GetWorld(), Body->GetComponentTransform().TransformPositionNoScale(Spot), EPowerEffect::Burn, Seconds, Size) : nullptr;
+	if (!Fx) { return nullptr; }
+	Fx->Source = What;
+	Fx->Target = Body;
+	Fx->EndPoint = Spot;
+	Fx->Setup(nullptr);
+	Fx->FadeTime = 3.f;
+	return Fx;
+}
+
+void APowerEffect::DrawBurn(FPowerCanvas& C)
+{
+	using namespace PowerArt;
+	const FVector Root = Target.IsValid() ? Target->GetComponentTransform().TransformPositionNoScale(EndPoint) : C.Origin;
+	const float T = C.T, Lit = Ease(T / .5f), Dying = Ease((Lifetime - T) / FMath::Min(6.f, Lifetime * .6f));
+	TArray<FSample>& Path = History[0];
+	if (Path.IsEmpty() || T - Path.Last().Time > .085f) { Path.Add({ Root, T }); }
+	while (Path.Num() > 40) { Path.RemoveAt(0, 1, EAllowShrinking::No); }
+	const FVector Drift = Path.Num() > 3 ? (Root - Path[Path.Num() - 4].Position) / FMath::Max(.05f, T - Path[Path.Num() - 4].Time) : FVector::ZeroVector;
+	// Flames lean back from the way the thing is moving.
+	const FVector Way = (Up + FVector(.16f, .09f, 0.f) - Drift * .0011f).GetSafeNormal();
+	for (int32 I = 0; I < 5; ++I)
+	{
+		const FVector Off = Circle(I * 2.4f + Variant) * (Scale * (I ? .34f : 0.f));
+		C.Flame(Root + Off - Up * (Scale * .12f), Way, Scale * (I ? .7f + .5f * Rnd(I + Variant) : 1.25f) * (.4f + .6f * Lit) * (.35f + .65f * Dying), T + I * .37f, .95f * Lit * Dying, .7f * Lit, I + Variant);
+	}
+	// Black smoke stays where it was made and climbs from there.
+	for (int32 I = Path.Num() - 1; I >= 0; --I)
+	{
+		const float Old = T - Path[I].Time, U = Old / 3.1f;
+		if (U <= .02f || U >= 1.f) { continue; }
+		const int32 K = FMath::RoundToInt(Path[I].Time * 11.8f) + Variant;
+		if (K & 1) { continue; }
+		const FVector At = Path[I].Position + Up * (Scale * (.75f + 3.1f * U)) + FVector(.95f, .5f, 0.f) * (Scale * 1.25f * U * U) + Circle(K * 2.4f) * (Scale * (.1f + .3f * U));
+		C.Puff(At, Scale * (.42f + 1.15f * U), .08f + .86f * U, .62f * Ease(U / .12f) * (1.f - Ease((U - .3f) / .7f)) * Lit * (.4f + .6f * Dying), .03f, K * 1.7f + .3f * U, K & 2);
+	}
+	const float Flicker = .75f + .25f * FMath::PerlinNoise1D(T * 11.f + Variant);
+	Glow(Root + Up * Scale * .7f, FLinearColor(1.f, .42f, .13f), 2.6f * Lit * Dying * Flicker, Scale * 6.f);
+}

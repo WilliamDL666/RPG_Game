@@ -22,6 +22,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "StreetTraffic.h"
 #include "UObject/ConstructorHelpers.h"
 
 AHeroCharacter::AHeroCharacter()
@@ -771,12 +772,16 @@ int32 AHeroCharacter::ApplyRadialPush(const FVector& Center, float Radius, float
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Params);
 
 	int32 Count = 0;
+	if (AStreetTraffic* Traffic = AStreetTraffic::Get(GetWorld()))
+	{
+		Count += Traffic->Shove(Center, Radius, GetCapsuleComponent()->GetScaledCapsuleRadius() > 65.f ? Speed * 1.8f : Speed, UpBias); // a giant throws them
+	}
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		UPrimitiveComponent* Comp = Overlap.GetComponent();
-		if (!Comp || !Comp->IsSimulatingPhysics())
+		if (!Comp || !Comp->IsSimulatingPhysics() || (Overlap.GetActor() && Overlap.GetActor()->IsA<AStreetCar>()))
 		{
-			continue;
+			continue; // the traffic has thrown its own cars already
 		}
 		const FVector Away = (Comp->GetComponentLocation() - Center).GetSafeNormal2D();
 		const float Falloff = 1.f - FMath::Clamp(FVector::Dist(Comp->GetComponentLocation(), Center) / Radius, 0.f, 0.7f);

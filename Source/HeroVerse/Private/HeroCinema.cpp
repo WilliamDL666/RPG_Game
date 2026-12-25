@@ -12,6 +12,7 @@
 #include "HeroPlayerController.h"
 #include "HeroSettings.h"
 #include "HeroVisuals.h"
+#include "ArcanaKit.h"
 #include "PowerEffect.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -132,8 +133,10 @@ void AHeroCinema::Rehearse(const FMinimalViewInfo& View)
 	if (Opened == 0.)
 	{
 		Opened = Now;
+		for (UObject* Asset : UArcanaKit::Stock()) { Kept.Add(Asset); }
 		for (UMaterialInterface* Look : APowerEffect::Materials())
 		{
+			Kept.Add(Look);
 			if (!Look || Look->GetMaterial()->MaterialDomain != MD_Surface) { continue; }
 			UStaticMeshComponent* Speck = NewObject<UStaticMeshComponent>(this);
 			Speck->SetStaticMesh(HeroVisuals::Sphere());
@@ -153,6 +156,12 @@ void AHeroCinema::Rehearse(const FMinimalViewInfo& View)
 		{
 			Stain = UGameplayStatics::SpawnDecalAtLocation(this, Mark, FVector(160.f, 12.f, 12.f), PCOwner->GetPawn()->GetActorLocation(), FRotator(-90.f, 0.f, 0.f), 2.2f);
 			if (Stain) { Stain->SetFadeScreenSize(0.f); }
+		}
+		for (const TCHAR* Name : { TEXT("M_ArFrost"), TEXT("M_ArCrater"), TEXT("M_ArShade") })
+		{
+			UMaterialInterface* Mark = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/HeroVerse/Cinema/%s.%s"), Name, Name));
+			UDecalComponent* Spot = Mark ? UGameplayStatics::SpawnDecalAtLocation(this, Mark, FVector(160.f, 12.f, 12.f), PCOwner->GetPawn()->GetActorLocation(), FRotator(-90.f, 0.f, 0.f), 2.2f) : nullptr;
+			if (Spot) { Spot->SetFadeScreenSize(0.f); }
 		}
 	}
 	bRehearsing = Now - Opened < 2.4; // the curtain stays down for at least 2.5 s
@@ -197,6 +206,18 @@ bool AHeroCinema::Frame(EHeroShot Kind, const AActor* Subject, const AActor* Oth
 		Fov = 55.f;
 		break;
 	}
+	case EHeroShot::Arrival:
+	{
+		// Knee high, the hero dark in the foreground. The lens follows the machine down out of the sky and settles on it.
+		const FVector Machine = Other ? Other->GetActorLocation() : Centre + Ahead * 1000.f + FVector::UpVector * 300.f;
+		const FVector To = (Machine - Centre).GetSafeNormal2D(), Beside = FVector::CrossProduct(FVector::UpVector, To);
+		const float Feet = Centre.Z - 95.f, Above = FMath::Max(0.f, float(Machine.Z) - Feet - 360.f);
+		Eye = FVector(Centre.X, Centre.Y, Feet + 46.f + 14.f * Push) - To * (225.f - 70.f * Push) + Beside * Side * (185.f - 20.f * Push);
+		// It gets up a little after the middle of the shot: the look goes up with it, so its head stays in the picture.
+		Aim = FVector(Machine.X, Machine.Y, Feet + 285.f + 200.f * FMath::SmoothStep(0.63f, 0.80f, T) + FMath::Min(3800.f, 0.84f * Above)) + Beside * Side * -20.f;
+		Fov = 72.f;
+		break;
+	}
 	}
 	FHitResult Wall;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(HeroShot), false, Subject);
@@ -218,14 +239,42 @@ bool AHeroCinema::Shoot(EHeroShot Kind, AActor* Subject, float Seconds, float Sp
 	const AHeroPlayerController* PC = Cast<AHeroPlayerController>(GetOwningPlayerController());
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	if (!FHeroSettings::Get().bCinematic || !Subject || !PC || PC->IsPowerMenuOpen() || PC->InTransfer()
-		|| GetViewTarget() != PC->GetPawn() || ShotLength > 0.f || Now < NextShot)
+		|| GetViewTarget() != PC->GetPawn() || ShotLength > 0.f || (Now < NextShot && Kind != EHeroShot::Arrival))
 	{
 		return false;
 	}
 	// Whichever side has room; the side the camera is already on first, so the cut never jumps across the hero.
 	FVector Eye; FRotator Look; float Fov;
 	const float Mine = FVector::DotProduct(GetCameraLocation() - Subject->GetActorLocation(), Subject->GetActorRightVector()) >= 0.f ? 1.f : -1.f;
-	for (const float Side : { Mine, -Mine })
+	TArray<float, TInlineAllocator<8>> Sides = { Mine, -Mine };
+	if (Kind == EHeroShot::Arrival && Other)
+	{
+		// The place where it lands must not be behind a lamp post or a kiosk: a few more places to stand, the clearest one first.
+		Sides.Append({ 1.6f * Mine, -1.6f * Mine, 0.5f * Mine, -0.5f * Mine, 2.1f * Mine, -2.1f * Mine });
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(HeroShotSight), true, Subject);
+		Query.AddIgnoredActor(Other);
+		const FVector Site(Other->GetActorLocation().X, Other->GetActorLocation().Y, Subject->GetActorLocation().Z);
+		TArray<int32, TInlineAllocator<8>> Hidden;
+		for (const float Side : Sides)
+		{
+			int32 Count = 100;
+			if (Frame(Kind, Subject, Other, Side, 0.6f, Eye, Look, Fov))
+			{
+				Count = 0;
+				const FVector Across = FVector::CrossProduct(FVector::UpVector, (Site - Eye).GetSafeNormal2D());
+				FHitResult Wall;
+				for (const float X : { -200.f, -160.f, -120.f, -80.f, -40.f, 0.f, 40.f, 80.f, 120.f, 160.f, 200.f })
+				{
+					for (const float Z : { 60.f, 300.f }) { Count += GetWorld()->LineTraceSingleByChannel(Wall, Eye, Site + Across * X + FVector::UpVector * Z, ECC_Visibility, Query) ? 1 : 0; }
+				}
+			}
+			Hidden.Add(Count);
+		}
+		int32 Best = 0;
+		for (int32 I = 1; I < Sides.Num(); ++I) { if (Hidden[I] < Hidden[Best]) { Best = I; } }
+		Sides.Swap(0, Best);
+	}
+	for (const float Side : Sides)
 	{
 		if (!Frame(Kind, Subject, Other, Side, 0.f, Eye, Look, Fov) || !Frame(Kind, Subject, Other, Side, 1.f, Eye, Look, Fov)) { continue; }
 		Shot = Kind;
@@ -235,7 +284,7 @@ bool AHeroCinema::Shoot(EHeroShot Kind, AActor* Subject, float Seconds, float Sp
 		ShotTime = 0.f;
 		ShotLength = Seconds;
 		NextShot = Now + Seconds + 5.; // a treat, not a habit
-		Slow(Speed, Seconds);
+		if (Speed < 1.f) { Slow(Speed, Seconds); }
 		UE_LOG(LogTemp, Log, TEXT("HeroVerse: shot %d for %.1f s"), int32(Kind), Seconds);
 		return true;
 	}
@@ -255,6 +304,7 @@ void AHeroCinema::ApplyCameraModifiers(float DeltaTime, FMinimalViewInfo& View)
 	RunClock(Real);
 	if (bRehearsing) { Rehearse(View); }
 	Glide = 0.f;
+	if (ShotLength > 0.f && Shot == EHeroShot::Arrival) { Still(.8f); }
 
 	const FVector HomeAt = View.Location;
 	float Focus = 0.f;
@@ -307,6 +357,11 @@ void AHeroCinema::ApplyCameraModifiers(float DeltaTime, FMinimalViewInfo& View)
 		Post.bOverride_DepthOfFieldFocalDistance = Post.bOverride_DepthOfFieldFstop = Post.bOverride_DepthOfFieldSensorWidth = true;
 		Post.DepthOfFieldFocalDistance = FVector::Dist(View.Location, Middle(Star.Get()));
 		Post.DepthOfFieldFstop = FMath::Lerp(16.f, 1.1f, Focus);
+		if (Shot == EHeroShot::Arrival && Foe.IsValid())
+		{
+			Post.DepthOfFieldFocalDistance = FVector::Dist2D(View.Location, Foe->GetActorLocation());
+			Post.DepthOfFieldFstop = 5.6f;
+		}
 		Post.DepthOfFieldSensorWidth = 36.f;
 		AddCachedPPBlend(Post, 1.f);
 	}
@@ -333,7 +388,8 @@ void AHeroCinema::Grade(const FMinimalViewInfo& View)
 	Post.SceneFringeIntensity = 0.18f;
 	Post.bOverride_MotionBlurAmount = Post.bOverride_MotionBlurMax = true;
 	// A camera swinging in or out of a shot would smear the whole street.
-	Post.MotionBlurAmount = 0.42f * (1.f - 0.85f * Glide);
+	Post.MotionBlurAmount = 0.42f * (1.f - 0.85f * Glide) * (1.f - Calm);
+	Calm = 0.f;
 	Post.MotionBlurMax = 3.5f;
 	Post.bOverride_LensFlareIntensity = Post.bOverride_LensFlareThreshold = true;
 	Post.LensFlareIntensity = 0.32f;

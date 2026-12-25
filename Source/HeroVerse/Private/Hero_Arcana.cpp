@@ -19,7 +19,7 @@ void AHero_Prime::CastChain()
 	{
 		// Nobody there: the bolt grounds itself on whatever the crosshair is over.
 		const FVector Ground = GetAimPoint(2400.f);
-		APowerEffect::Play(EPowerEffect::Bolt, this, Hand, 0.46f, nullptr, Ground, -1.f);
+		APowerEffect::Play(EPowerEffect::Bolt, this, Hand, 1.35f, nullptr, Ground, -1.f);
 		ApplyRadialPush(Ground, 260.f, 700.f);
 		return;
 	}
@@ -43,7 +43,7 @@ void AHero_Prime::CastChain()
 		{
 			if (!Self.IsValid() || !To.IsValid()) { return; }
 			const FVector Start = i == 0 ? Self->GetMesh()->GetSocketLocation(TEXT("hand_r")) : From.IsValid() ? From->GetActorLocation() : To->GetActorLocation() + FVector(0.f, 0.f, 500.f);
-			APowerEffect::Play(EPowerEffect::Bolt, Self.Get(), Start, 0.46f, To->GetRootComponent(), To->GetActorLocation(), i == 0 ? -1.f : 1.f);
+			APowerEffect::Play(EPowerEffect::Bolt, Self.Get(), Start, 1.35f, To->GetRootComponent(), To->GetActorLocation(), i == 0 ? -1.f : 1.f);
 			FCombatHit Hit = Self->MakeHit(22.f * FMath::Pow(0.88f, i), 0.8f);
 			Hit.Knockback = FVector(0.f, 0.f, 260.f);
 			To->ReceiveHit(Hit, Self.Get());
@@ -125,14 +125,18 @@ void AHero_Prime::StartAegis()
 float AHero_Prime::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 {
 	// The dome takes it: show where.
-	if (AegisRemaining > 0.f && AegisAura.IsValid() && Source) { AegisAura->Struck(Source->GetActorLocation()); }
+	if (AegisRemaining > 0.f && AegisAura.IsValid())
+	{
+		if (Source) { AegisAura->Struck(Source->GetActorLocation()); }
+		else if (!Hit.Knockback.IsNearlyZero()) { AegisAura->Struck(GetActorLocation() - Hit.Knockback.GetSafeNormal2D() * 300.f + FVector(0.f, 0.f, 60.f)); }
+	}
 	return Super::ReceiveHit(Hit, Source);
 }
 
 void AHero_Prime::CastFrost()
 {
 	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	APowerEffect::Play(EPowerEffect::Frost, this, Feet, 2.6f, nullptr, FVector::ZeroVector, 720.f);
+	APowerEffect::Play(EPowerEffect::Frost, this, Feet, 6.6f, nullptr, FVector::ZeroVector, 720.f);
 	for (ACombatCharacter* Enemy : HeroCombat::FindEnemies(this, GetActorLocation(), 800.f))
 	{
 		FCombatHit Hit = MakeHit(16.f, 0.3f);
@@ -142,9 +146,9 @@ void AHero_Prime::CastFrost()
 		{
 			Bot->Bind(3.2f);
 			Bot->GetCharacterMovement()->StopMovementImmediately();
-			// A ring of ice closes over each one.
+			// A block of ice closes over each one.
 			const FVector Base = Bot->GetActorLocation() - FVector(0.f, 0.f, Bot->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-			APowerEffect::Play(EPowerEffect::Frost, this, Base, 3.2f, nullptr, FVector::ZeroVector, 62.f);
+			APowerEffect::Play(EPowerEffect::Frost, this, Base, 5.6f, nullptr, FVector::ZeroVector, 62.f);
 		}
 	}
 	AHeroFX::Sound(GetWorld(), Feet, EHeroCue::Breaker, 1.5f);
@@ -167,7 +171,7 @@ void AHero_Prime::TickArcana(float Dt)
 				Cut.HitStop = 0.f;
 				Cut.Knockback = (Enemy->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() * 140.f;
 				Enemy->ReceiveHit(Cut, this);
-				APowerEffect::Play(EPowerEffect::Contact, this, Enemy->GetActorLocation() + FVector(0.f, 0.f, 30.f), 0.32f);
+				if (BladeAura.IsValid()) { BladeAura->Struck(Enemy->GetActorLocation() + FVector(0.f, 0.f, 30.f)); }
 			}
 		}
 		if (BladesRemaining <= 0.f && BladeAura.IsValid()) { BladeAura->Finish(0.3f); }

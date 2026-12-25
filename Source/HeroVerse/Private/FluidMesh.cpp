@@ -46,6 +46,7 @@ void UFluidMesh::GiveLegs()
 	Twin->SetCastShadow(false);
 	Twin->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	Twin->RegisterComponent();
+	Twin->RemoveTickPrerequisiteComponent(this); // hanging it on the body made it wait for the body, which waits for it
 	AddTickPrerequisiteComponent(Twin);
 }
 
@@ -80,8 +81,67 @@ void UFluidMesh::FinalizeBoneTransform()
 	if (bNeedToFlipSpaceBaseBuffers)
 	{
 		Refine();
+		Extend();
 	}
 	Super::FinalizeBoneTransform();
+}
+
+void UFluidMesh::Reach(int32 Hand, const FVector& At, float Stretch)
+{
+	FReach& R = Arms[Hand & 1];
+	R.At = At;
+	R.Stretch = Stretch;
+	R.Frame = GFrameCounter;
+}
+
+void UFluidMesh::Extend()
+{
+	const USkeletalMesh* Model = GetSkeletalMeshAsset();
+	TArray<FTransform>& Pose = GetEditableComponentSpaceTransforms();
+	if (!Model || !GetWorld() || Pose.Num() != Model->GetRefSkeleton().GetNum() || IsAnySimulatingPhysics()) { return; }
+	const float Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+	const FReferenceSkeleton& Ref = Model->GetRefSkeleton();
+	for (int32 Hand = 0; Hand < 2; ++Hand)
+	{
+		FReach& R = Arms[Hand];
+		const bool bWanted = R.Frame + 2 >= GFrameCounter && R.Frame > 0;
+		R.Amount += ((bWanted ? 1.f : 0.f) - R.Amount) * (1.f - FMath::Exp((bWanted ? -26.f : -11.f) * Dt));
+		if (R.Amount < 0.01f) { R.Amount = 0.f; continue; }
+		static const FName Names[2][3] = { { TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r") }, { TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l") } };
+		const int32 U = Ref.FindBoneIndex(Names[Hand][0]), L = Ref.FindBoneIndex(Names[Hand][1]), H = Ref.FindBoneIndex(Names[Hand][2]);
+		if (U == INDEX_NONE || L <= U || H <= L) { continue; }
+		const FVector S = Pose[U].GetTranslation(), E = Pose[L].GetTranslation(), W = Pose[H].GetTranslation();
+		const double A = FVector::Dist(S, E), B = FVector::Dist(E, W);
+		if (bWanted)
+		{
+			// A new aim is swept to, not jumped to.
+			const FVector Way = (GetComponentTransform().InverseTransformPosition(R.At) - S).GetSafeNormal(SMALL_NUMBER, FVector::YAxisVector);
+			const float Sweep = 1.f - FMath::Exp(-24.f * Dt);
+			const bool bFresh = R.Amount < 0.4f;
+			R.Way = bFresh ? Way : FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(R.Way, Way), Sweep).RotateVector(R.Way).GetSafeNormal(SMALL_NUMBER, Way);
+			R.Bent = bFresh ? R.Stretch : FMath::Lerp(R.Bent, R.Stretch, Sweep);
+		}
+		const double D = FMath::Clamp(double(R.Bent), 0.35, 0.985) * (A + B), X = (A * A - B * B + D * D) / (2. * D);
+		// The elbow hangs down and out. The mannequin faces +Y with X to its left.
+		const FVector Hang = FVector::VectorPlaneProject(FVector(Hand ? 0.55 : -0.55, -0.35, -0.8), R.Way).GetSafeNormal(SMALL_NUMBER, -FVector::UpVector);
+		const FVector Elbow = S + R.Way * X + Hang * FMath::Sqrt(FMath::Max(0., A * A - X * X)), Wrist = S + R.Way * D;
+		const FQuat Upper = FQuat::FindBetweenVectors(E - S, Elbow - S) * Pose[U].GetRotation(), Lower = FQuat::FindBetweenVectors(W - E, Wrist - Elbow) * Pose[L].GetRotation();
+		// Everything that hangs on the arm comes with it.
+		static thread_local TArray<FTransform> Was;
+		static thread_local TBitArray<> Moved;
+		Was = Pose;
+		Moved.Init(false, Pose.Num());
+		Moved[U] = true;
+		Pose[U].SetRotation(FQuat::Slerp(Was[U].GetRotation(), Upper, R.Amount).GetNormalized());
+		for (int32 i = U + 1; i < Pose.Num(); ++i)
+		{
+			const int32 Parent = Ref.GetParentIndex(i);
+			if (Parent == INDEX_NONE || !Moved[Parent]) { continue; }
+			Moved[i] = true;
+			Pose[i] = Was[i].GetRelativeTransform(Was[Parent]) * Pose[Parent];
+			if (i == L) { Pose[i].SetRotation(FQuat::Slerp(Pose[i].GetRotation(), Lower, R.Amount).GetNormalized()); }
+		}
+	}
 }
 
 void UFluidMesh::Refine()

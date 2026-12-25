@@ -11,7 +11,12 @@ Use-Engine {
   'engine free after {0:n0} s' -f ((Get-Date) - $t).TotalSeconds
   if ($Mats) {
     $env:HV_BATCH = $Mats
-    & 'F:\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' "$Root\HeroVerse.uproject" -run=pythonscript -script="$($Root.Replace('\','/'))/Scripts/import_batch.py" -unattended -nosplash -abslog="$Root\Saved\Logs\Batch.log" *> $null
+    # Short of memory because of other programs the editor dies in the middle: wait for room and go again, the scripts can be repeated.
+    foreach ($try in 1..3) {
+      & 'F:\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' "$Root\HeroVerse.uproject" -run=pythonscript -script="$($Root.Replace('\','/'))/Scripts/import_batch.py" -unattended -nosplash -abslog="$Root\Saved\Logs\Batch.log" *> $null
+      if (@(Select-String -Path "$Root\Saved\Logs\Batch.log" -Pattern 'LogPython.*HeroVerse: batch (done|FAILED)').Count -ge @($Mats -split ',').Count) { break }
+      "editor script run $try died; waiting for memory"; Start-Sleep 20; Wait-Memory 8
+    }
     $env:HV_BATCH = $null
     Select-String -Path "$Root\Saved\Logs\Batch.log" -Pattern 'HeroVerse: |Assertion|error X|LogPython: Error' | Select-Object -First 20 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) }
   }

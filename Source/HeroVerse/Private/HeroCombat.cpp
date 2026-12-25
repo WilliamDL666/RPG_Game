@@ -4,6 +4,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Animation/AnimSequence.h"
+#include "StreetTraffic.h"
 #include "UObject/ConstructorHelpers.h"
 
 void UCombatFeed::AddPopup(const FVector& Location, float Amount, bool bOnEnemy, float Now)
@@ -61,6 +62,14 @@ namespace HeroCombat
 	int32 HitSphere(ACombatCharacter* Attacker, const FVector& Center, float Radius, const FCombatHit& Hit, float KnockSpeed, float KnockUp)
 	{
 		int32 Count = 0;
+		// Heroes push cars about through ApplyRadialPush; the enemies' heavy blows and shells do it here.
+		if (Attacker && Attacker->Team == ECombatTeam::Enemies && KnockSpeed >= 500.f)
+		{
+			if (AStreetTraffic* Traffic = AStreetTraffic::Get(Attacker->GetWorld()))
+			{
+				Traffic->Shove(Center, Radius, KnockSpeed * 1.4f, 0.5f);
+			}
+		}
 		for (ACombatCharacter* Victim : FindEnemies(Attacker, Center, Radius))
 		{
 			FCombatHit Applied = Hit;

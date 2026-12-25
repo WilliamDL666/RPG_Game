@@ -1,7 +1,9 @@
 #include "PowerEffect.h"
 
+#include "ArcanaKit.h"
 #include "PowerCanvas.h"
 #include "TimeStop.h"
+#include "FiberLine.h"
 #include "ProceduralMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
@@ -58,10 +60,14 @@ TArray<UMaterialInterface*> APowerEffect::Materials()
 	for(const TCHAR* Path:{TEXT("/Game/HeroVerse/Cinema/M_Ice.M_Ice"),TEXT("/Game/HeroVerse/Cinema/M_Strand.M_Strand"),TEXT("/Game/Characters/Vanguard/Effects/M_Dust.M_Dust"),
 		TEXT("/Game/HeroVerse/Cinema/M_Current.M_Current"),TEXT("/Game/HeroVerse/Cinema/M_Blaze.M_Blaze"),TEXT("/Game/HeroVerse/Cinema/M_Shard.M_Shard"),
 		TEXT("/Game/HeroVerse/Cinema/M_Lava.M_Lava"),TEXT("/Game/HeroVerse/Cinema/M_Shield.M_Shield"),TEXT("/Game/HeroVerse/Cinema/M_Scorch.M_Scorch"),
-		TEXT("/Game/HeroVerse/Cinema/M_Lens.M_Lens")})
+		TEXT("/Game/HeroVerse/Cinema/M_Lens.M_Lens"),
+		TEXT("/Game/HeroVerse/Cinema/M_ArAegis.M_ArAegis"),TEXT("/Game/HeroVerse/Cinema/M_ArBlade.M_ArBlade"),TEXT("/Game/HeroVerse/Cinema/M_ArSweep.M_ArSweep"),
+		TEXT("/Game/HeroVerse/Cinema/M_ArBolt.M_ArBolt"),TEXT("/Game/HeroVerse/Cinema/M_ArWell.M_ArWell"),TEXT("/Game/HeroVerse/Cinema/M_ArWisp.M_ArWisp"),
+		TEXT("/Game/HeroVerse/Cinema/M_ArIce.M_ArIce"),TEXT("/Game/HeroVerse/Cinema/M_ArSlab.M_ArSlab")})
 	{
 		All.Add(LoadObject<UMaterialInterface>(nullptr,Path));
 	}
+	AFiberLoom::Materials(All);
 	return All;
 }
 
@@ -69,6 +75,22 @@ void APowerEffect::Struck(const FVector& From)
 {
 	StruckAge=0.f;
 	StruckDir=(From-(Source.IsValid()?Source->GetActorLocation():GetActorLocation())).GetSafeNormal(SMALL_NUMBER,FVector::UpVector);
+	if(Mode!=EPowerEffect::Aegis && Mode!=EPowerEffect::Blades) {return;}
+	UArcanaKit& K=Tools();
+	int32 Slot=0;
+	if(Mode==EPowerEffect::Blades)
+	{
+		// The nearest blade that is not already on its way.
+		double Best=BIG_NUMBER;
+		Slot=INDEX_NONE;
+		for(int32 I=0;I<K.Parts.Num();++I)
+		{
+			const double D=FVector::DistSquared(K.Parts[I]->GetComponentLocation(),From);
+			if(D<Best && !K.Blows.ContainsByPredicate([&](const FArcanaBlow& B) {return B.Slot==I && Age-B.Start<.4f;})) {Best=D; Slot=I;}
+		}
+		if(Slot==INDEX_NONE) {return;}
+	}
+	K.Blows.Add({From,StruckDir,Age,Slot,false});
 }
 
 void APowerEffect::LightSmoke()
@@ -87,7 +109,7 @@ void APowerEffect::LightSmoke()
 			const FVector From=GetActorLocation()+FVector(0,0,180);
 			const bool bShade=GetWorld()->LineTraceSingleByChannel(Wall,From,From+Toward*60000.,ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(SmokeSun),false,Source.Get()));
 			FireLook->SetVectorParameterValue(TEXT("SunDir"),FLinearColor(Toward));
-			FireLook->SetVectorParameterValue(TEXT("SunCol"),bShade?Shine*.06f:Shine);
+			FireLook->SetVectorParameterValue(TEXT("SunCol"),Shine*(bShade ? .06f : Kit ? UArcanaKit::LowSun(Toward) : 1.f));
 			FireLook->SetVectorParameterValue(TEXT("SkyCol"),Air);
 		}
 	}
@@ -143,7 +165,7 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 	const TArray<UMaterialInterface*> Mats=Materials();
 	for(int32 I=0;I<6;++I) {Surface->SetMaterial(I,Mats[I]);}
 	if(Mats[4]) {FireLook=UMaterialInstanceDynamic::Create(Mats[4],this); Surface->SetMaterial(4,FireLook);}
-	if(Mode==EPowerEffect::Gravity || Mode==EPowerEffect::Meteor || Mode==EPowerEffect::Aegis)
+	if(Mode==EPowerEffect::Meteor)
 	{
 		Core=NewObject<UStaticMeshComponent>(this);
 		Core->SetupAttachment(Surface);
@@ -151,9 +173,7 @@ void APowerEffect::Setup(UAnimSequence* Pose)
 		Core->SetCanEverAffectNavigation(false);
 		Core->SetCastShadow(false);
 		Core->SetStaticMesh(HeroVisuals::Sphere());
-		if(Mode==EPowerEffect::Aegis) {CoreLook=UMaterialInstanceDynamic::Create(Mats[7],this);}
-		Core->SetMaterial(0,CoreLook ? CoreLook.Get() : Mode==EPowerEffect::Meteor ? Mats[6]
-			: LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Vanguard/Effects/M_Singularity.M_Singularity")));
+		Core->SetMaterial(0,Mats[6]);
 		Core->SetRelativeScale3D(FVector(.001));
 		Core->RegisterComponent();
 	}
@@ -192,16 +212,18 @@ void APowerEffect::Glow(const FVector& At,FLinearColor Color,float Power,float R
 	LampPower=Power*PowerArt::Ease((Lifetime-Age)/FadeTime);
 	// The eye opens up as the sun goes down; the same lamp would flood a street at night.
 	static uint64 Checked=0;
-	static float Dim=1.f;
+	static float Dim=1.f,Low=1.f;
 	if(Checked!=GFrameCounter)
 	{
 		Checked=GFrameCounter;
 		FVector Toward;
 		FLinearColor Shine,Air;
 		const ACityClock* Clock=ACityClock::Get(GetWorld());
-		Dim=Clock && Clock->GetSun(Toward,Shine,Air) ? FMath::Clamp(.28f+.4f*Shine.GetLuminance(),.28f,1.f) : 1.f;
+		const bool bSun=Clock && Clock->GetSun(Toward,Shine,Air);
+		Dim=bSun ? FMath::Clamp(.28f+.4f*Shine.GetLuminance(),.28f,1.f) : 1.f;
+		Low=bSun ? UArcanaKit::LowSun(Toward) : 1.f;
 	}
-	Light->SetIntensity(Power*Dim*PowerArt::Ease((Lifetime-Age)/FadeTime));
+	Light->SetIntensity(Power*(Kit ? FMath::Min(Dim,Low) : Dim)*PowerArt::Ease((Lifetime-Age)/FadeTime));
 }
 
 void APowerEffect::Tick(float Dt)
@@ -219,6 +241,7 @@ void APowerEffect::Tick(float Dt)
 	if(!Cam) {return;}
 	const FRotationMatrix Basis(Cam->GetCameraRotation());
 	Lines.Reset(); Particles.Reset(); Gas.Reset(); Fire.Reset(); Solid.Reset(); Frozen.Reset(); Sprites.Reset();
+	if(Kit) {Kit->Begin();}
 	FPowerCanvas C{Lines,Particles,Gas,GetActorLocation(),Cam->GetCameraLocation(),Basis.GetUnitAxis(EAxis::Y),
 		Basis.GetUnitAxis(EAxis::Z),PowerArt::Ease((Lifetime-Age)/FadeTime),Age,Sprites,Solid,Frozen};
 	if(Mode<=EPowerEffect::Contact) {DrawWeb(C);}
@@ -229,6 +252,7 @@ void APowerEffect::Tick(float Dt)
 	else if(Mode==EPowerEffect::Blast) {DrawBlast(C);}
 	else if(Mode==EPowerEffect::Sparks) {DrawSparks(C);}
 	else if(Mode==EPowerEffect::Billow) {DrawBillow(C);}
+	else if(Mode==EPowerEffect::Burn) {DrawBurn(C);}
 	else {DrawArcana(C);}
 	BuildFire(C);
 	C.SortIce(IceOrder,IceEye);
@@ -238,6 +262,7 @@ void APowerEffect::Tick(float Dt)
 	Gas.Flush(Surface,3);
 	Fire.Flush(Surface,4);
 	Solid.Flush(Surface,5);
+	if(Kit) {Kit->Flush();}
 }
 
 void APowerEffect::DrawWeb(FPowerCanvas& C)
@@ -253,116 +278,5 @@ void APowerEffect::DrawWeb(FPowerCanvas& C)
 		Glow(P,Amber,3.f*(1.f-Ease(T/.24f)),340.f);
 		return;
 	}
-	if(Mode==EPowerEffect::WebField)
-	{
-		const int32 Spokes=18;
-		const float Wave=Ease(T/.38f);
-		auto Node=[&](int32 I,float U)
-		{
-			I=I%Spokes;
-			const float A=I*(2.f*PI/Spokes)+.027f*FMath::Sin(I*2.53f);
-			const float D=(.94f+.06f*Rnd(I))*U;
-			return P+Circle(A)*(D*900.f)+Up*(5.f+D*(14.f+20.f*Rnd(2*I))+42.f*FMath::Exp(-FMath::Square((Wave-U)*6.f))*(1.f-Ease(T/.56f)));
-		};
-		for(int32 I=0;I<Spokes;++I)
-		{
-			const FVector Tip=Node(I,Wave);
-			C.Thread(P,Tip,2.8f,Silk,.64f,.18f);
-			const float Pulse=Clamp01(T*2.1f-.08f*Rnd(I));
-			C.Flare(Node(I,Pulse),26.f,Ice,.84f*(1.f-Ease((T-.38f)/.36f)));
-			C.Glint(Tip,20.f,Ice,.44f*(1.f-Ease(T/.68f)));
-			for(int32 J=1;J<=6;++J)
-			{
-				const float D=.12f*J+.007f*J*J;
-				if(D>Wave+.012f) {break;}
-				const FVector A=Node(I,D),B=Node(I+1,D);
-				const FVector Dip=((A+B)*.5-P).GetSafeNormal()*(-D*(24.f+19.f*Rnd(I+J)));
-				C.Curve(6,1.91f+.77f*Rnd(J),Silk,.55f,[&](float U){return FMath::Lerp(A,B,U)+Dip*(4.f*U*(1.f-U));});
-				if((I+J)%4==1) {C.Glint(A,9.f,Silk,.52f);}
-			}
-		}
-		Glow(P+Up*50,Ice,2.7f*(1.f-Ease(T/.54f)),650.f);
-		return;
-	}
-	if(Target.IsValid()) {EndPoint=Target->GetComponentLocation();}
-	else {Finish();}
-	const FVector B=EndPoint+Up*15;
-	const bool Dash=Mode==EPowerEffect::Dash;
-	if(Mode==EPowerEffect::Pull || Dash || Mode==EPowerEffect::Bind)
-	{
-		const float Hold=(Mode==EPowerEffect::Bind)?1.f-Ease((T-.23f)/.19f):1.f;
-		for(int32 Hand=0;Hand<(Dash?2:1) && Hold>0;Hand++)
-		{
-			const FVector A=Socket(Hand?TEXT("hand_l"):TEXT("hand_r"));
-			const FVector L=FMath::Lerp(A,B,Ease(T/.074f));
-			const FVector Fwd=(L-A).GetSafeNormal();
-			const FVector Y=(Up^Fwd).GetSafeNormal(),Z=Fwd^Y;
-			C.Thread(A,L,2.3f,Silk,.72f*Hold);
-			for(int32 I=0;I<3;I++)
-			{
-				C.Curve(40,1.24f,Silk,.54f*Hold,[&](float U)
-				{
-					const float Angle=U*18.f+I*2.094f+T*11.f;
-					const float Arc=FMath::Sin(PI*U);
-					return FMath::Lerp(A,L,U)+Arc*(Plane(Angle,Y,Z)*(3.7f+7.f*(1.f-Ease(T/.24f)))-Up*(Dash?2.f:8.f));
-				});
-			}
-			C.Glint(A,15.f,Ice,Hold*.65f);
-			C.Flare(A,21.f,Ice,.63f*Hold);
-			C.Flare(L-Fwd*23,33.f,Silk,.7f*Hold);
-			C.Glint(L,22.f,Silk,Hold*.71f);
-			for(int32 I=0;I<9;I++)
-			{
-				const FVector Petal=Plane(.69813f*I,Y,Z)*(28.f+23.f*Rnd(I));
-				C.Thread(L-Fwd*40,L+Petal-Fwd*22,2.f,Silk,.65f*Hold,.6f);
-				const FVector Next=Plane(.69813f*(I+1),Y,Z)*(28.f+23.f*Rnd((I+1)%9));
-				C.Curve(5,1.47f,Silk,.56f*Hold,[&](float U){
-					return L+FMath::Lerp(Petal,Next,U)*(.76f-.17f*FMath::Sin(PI*U))-Fwd*30;
-				});
-			}
-		}
-		if(Dash && Source.IsValid())
-		{
-			const FVector At=Source->GetActorLocation();
-			const FVector Fwd=(B-P).GetSafeNormal(),Y=(Up^Fwd).GetSafeNormal();
-			for(int32 I=0;I<15;I++)
-			{
-				const FVector Offset=Plane(I*2.4f,Y,Up)*(44.f+39.f*Rnd(I));
-				C.Curve(12,2.2f+2.f*Rnd(I),Silk,.45f,[&](float U)
-				{
-					return FMath::Lerp(At,P,U*(.38f+.6f*Rnd(I)))+Offset*(1.f+.25f*FMath::Sin(7.f*U+I))+Up*(73.f*U);
-				},.96f);
-			}
-		}
-		if(Mode!=EPowerEffect::Bind) {return;}
-	}
-	const float Tight=Ease((T-.1f)/.44f);
-	const float Weave=Ease(T/.42f);
-	auto Knot=[&](int32 I,int32 J)
-	{
-		const float A=(I+.48f*(J&1))*(2.f*PI/9.f)+Tight*.61f;
-		const float Z=J*32.f-78.f;
-		const float Radius=(52.f+12.f*FMath::Sin(J*.65f)-.18f*FMath::Abs(Z)+Rnd(J+I%9)*7.f)*(1.62f-.62f*Tight);
-		return EndPoint+Circle(A)*Radius+Up*(Z+6.f*FMath::Sin(2.f*A+J));
-	};
-	for(int32 I=0;I<9;I++)
-	{
-		const FVector Anchor=EndPoint+Circle(I*.69813f+.6f)*(124.f+52.f*Rnd(I))-Up*87;
-		C.Thread(Knot(I,I%3),Anchor,1.9f,Silk,.57f*Weave,.51f);
-		const FVector Line=Knot(I,I%3)-Anchor;
-		C.Thread(Anchor,Anchor+Line*.26+Circle(I*.69813f+HALF_PI)*13,1.43f,Silk,.5f*Weave,.79f);
-		C.Flare(Knot(I,4),11.f,Silk,(1.f-Tight)*Weave);
-		for(int32 J=0;J<=5;J++)
-		{
-			if(J>Weave*5.1f) {break;}
-			const FVector A=Knot(I,J);
-			C.Thread(A,Knot(I+1,J),1.43f,Silk,.29f);
-			if(J>0)
-			{
-				C.Thread(A,Knot(I,J-1),1.72f,Silk,.39f);
-				C.Thread(A,Knot(I+(J%2?1:-1),J-1),1.4f,Silk,.33f);
-			}
-			if((I+J)%4==0) {C.Glint(A,5.f,Silk,.45f);}
-		}
-	}
+	DrawFiber(C);
 }

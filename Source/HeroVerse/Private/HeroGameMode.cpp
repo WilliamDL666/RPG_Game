@@ -2,6 +2,7 @@
 
 #include "HeroFX.h"
 
+#include "CityBlocks.h"
 #include "CityGenerator.h"
 #include "CityInfo.h"
 #include "CityLandmarks.h"
@@ -25,6 +26,8 @@
 #include "HeroPlayerController.h"
 #include "MissionDirector.h"
 #include "SkyTraffic.h"
+#include "StreetTraffic.h"
+#include "Camera/PlayerCameraManager.h"
 #include "CityAtmosphere.h"
 #include "CityClock.h"
 
@@ -81,7 +84,33 @@ void AHeroGameMode::ManageCrowd()
 	const FVector Street = GetWorld()->LineTraceSingleByChannel(Ground, Center, Center - FVector(0.f, 0.f, 20000.f), ECC_Visibility, Params)
 		? Ground.ImpactPoint : Center;
 
-	int32 Count = 0;
+	// On the pavements of the street grid; anywhere on the ground in a city without one.
+	const AStreetTraffic* Traffic = AStreetTraffic::Get(GetWorld());
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const auto Find = [&](float MinDist, int32& Walk, FVector& Spot)
+	{
+		Walk = INDEX_NONE;
+		for (int32 Try = 0; Try < 5; ++Try)
+		{
+			if (!Traffic || !Traffic->PickSidewalk(Street, MinDist, 6000.f, CrowdRng, Walk, Spot))
+			{
+				Spot = City->PickGroundPoint(Street, MinDist, 5500.f, CrowdRng) - FVector(0.f, 0.f, 120.f);
+				// The picker takes any flat top within five metres: nobody strolls about on a parasol or an awning.
+				if (FVector::DistSquared2D(Spot, Street) < 100.f || FMath::Abs(Spot.Z - Street.Z) > 150.f || (Traffic && Traffic->OnRoad(Spot, 40.f))) { continue; }
+			}
+			// Not out of thin air in front of the camera, except when the street is filled for the first time.
+			if (MinDist < 1000.f || !Camera) { return true; }
+			const FVector To = Spot + FVector(0.f, 0.f, 90.f) - Camera->GetCameraLocation();
+			if (FVector::DotProduct(To.GetSafeNormal(), Camera->GetCameraRotation().Vector()) < 0.62f
+				|| GetWorld()->LineTraceTestByChannel(Camera->GetCameraLocation(), Spot + FVector(0.f, 0.f, 90.f), ECC_Visibility, Params)) { return true; }
+		}
+		return false;
+	};
+
+	int32 Count = 0, Walk = INDEX_NONE;
+	FVector Spot;
+	const bool bJumped = FVector::DistSquared2D(Center, CrowdCenter) > FMath::Square(5000.f);
+	CrowdCenter = Center;
 	for (TActorIterator<ACivilianCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->IsCaptive()) { continue; }
@@ -91,24 +120,20 @@ void AHeroGameMode::ManageCrowd()
 		if (bFellOff || (Dist > 7000.f && !It->WasRecentlyRendered(2.f)))
 		{
 			// Recycle: reappear somewhere around the player, out past the immediate street.
-			const FVector Spot = City->PickGroundPoint(Street, 2500.f, 5500.f, CrowdRng);
-			if (Spot != Street)
-			{
-				It->TeleportTo(Spot, FRotator(0.f, CrowdRng.FRandRange(0.f, 360.f), 0.f));
-			}
+			if (Find(bJumped ? 500.f : 2000.f, Walk, Spot)) { It->PlaceOn(Walk, Spot); }
 		}
 	}
 	// Top up a few per second so the street fills in gradually.
-	for (int32 i = Count; i < CivilianCount && i < Count + 4; ++i)
+	const bool bFirst = Count == 0;
+	for (int32 i = Count; i < CivilianCount && i < Count + (bFirst ? 24 : 5); ++i)
 	{
-		const FVector Spot = City->PickGroundPoint(Street, Count == 0 ? 600.f : 1500.f, 5500.f, CrowdRng);
-		if (Spot == Street)
-		{
-			continue;
-		}
+		if (!Find(bFirst ? 500.f : 1800.f, Walk, Spot)) { continue; }
 		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-		GetWorld()->SpawnActor<ACivilianCharacter>(Spot, FRotator(0.f, CrowdRng.FRandRange(0.f, 360.f), 0.f), SpawnParams);
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ACivilianCharacter* Who = GetWorld()->SpawnActor<ACivilianCharacter>(Spot + FVector(0.f, 0.f, 92.f), FRotator(0.f, CrowdRng.FRandRange(0.f, 360.f), 0.f), SpawnParams))
+		{
+			Who->PlaceOn(Walk, Spot);
+		}
 	}
 }
 
@@ -122,7 +147,7 @@ void AHeroGameMode::EnsureWorldSetup()
 	{
 		++Meshes;
 	}
-	if (!TActorIterator<ACityGenerator>(World) && Meshes < 50)
+	if (!TActorIterator<ACityGenerator>(World) && !ACityBlocks::Get(World) && Meshes < 50)
 	{
 		World->SpawnActor<ACityGenerator>(FVector::ZeroVector, FRotator::ZeroRotator);
 	}
@@ -196,16 +221,47 @@ void AHeroGameMode::SpawnCrates()
 		return Material;
 	};
 
-	// Scattered on open ground around the start.
+	// Stacked against the house walls round the start: up to three in a pile, square to the wall and out of everybody's way.
 	FRandomStream Rng(42);
+	const FBox Shape = Model->GetBoundingBox();
+	const float Wide = FMath::Max(Shape.GetSize().X, Shape.GetSize().Y);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(CrateSpot), true);
+	TArray<FTransform> Spots;
 	UCityInfo* City = World->GetSubsystem<UCityInfo>();
 	const FVector Start = GetStartLocation();
-	for (int32 i = 0; i < CrateCount; ++i)
+	for (int32 Try = 0; Try < 400 && Spots.Num() < CrateCount; ++Try)
 	{
-		const float Size = Rng.FRandRange(0.7f, 1.4f);
-		const FVector Location = City->PickGroundPoint(Start, 600.f, 6000.f, Rng) + FVector(0.f, 0.f, Rng.FRandRange(0.f, 150.f));
-
-		AStaticMeshActor* Crate = World->SpawnActor<AStaticMeshActor>(Location, FRotator(0.f, Rng.FRandRange(0.f, 90.f), 0.f));
+		const FVector Ground = City->PickGroundPoint(Start, 700.f, 7000.f, Rng) - FVector(0.f, 0.f, 120.f);
+		const FVector Way = FRotator(0.f, Rng.RandRange(0, 3) * 90.f, 0.f).Vector();
+		FHitResult Wall, Floor;
+		if (!World->LineTraceSingleByChannel(Wall, Ground + FVector(0.f, 0.f, 90.f), Ground + FVector(0.f, 0.f, 90.f) + Way * 700.f, ECC_Visibility, Query)
+			|| FVector::DotProduct(Wall.ImpactNormal, Way) > -0.98f || !Wall.GetComponent() || Wall.GetComponent()->GetClass()->IsChildOf(USkeletalMeshComponent::StaticClass())) { continue; }
+		const float Size = Rng.FRandRange(0.8f, 1.1f), Half = Wide * Size * 0.5f;
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Way), At = Wall.ImpactPoint - Way * (Half + 14.f);
+		// The wall must go on behind the whole pile, and the pile must have room.
+		FHitResult Edge;
+		bool bGood = World->LineTraceSingleByChannel(Floor, At, At - FVector(0.f, 0.f, 260.f), ECC_Visibility, Query) && Floor.ImpactNormal.Z > 0.98f;
+		for (const float Off : { -1.f, 1.f })
+		{
+			const FVector From = At + Side * Off * Half;
+			bGood = bGood && World->LineTraceSingleByChannel(Edge, From, From + Way * (Half + 60.f), ECC_Visibility, Query) && FMath::Abs(Edge.Distance - Half - 14.f) < 12.f;
+		}
+		const FVector Base = Floor.ImpactPoint;
+		bGood = bGood && !World->OverlapBlockingTestByChannel(Base + FVector(0.f, 0.f, Half + 25.f) - Way * 20.f, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeBox(FVector(Half, Half, Half)), Query)
+			&& !Spots.ContainsByPredicate([&](const FTransform& Other) { return FVector::Dist2D(Other.GetLocation(), Base) < 900.f; });
+		if (!bGood) { continue; }
+		float Height = 2.f, Scale = Size;
+		for (int32 Layer = Rng.RandRange(1, 3); Layer > 0 && Spots.Num() < CrateCount; --Layer)
+		{
+			Spots.Add(FTransform(FRotator(0.f, Way.Rotation().Yaw + 90.f * Rng.RandRange(0, 3) + Rng.FRandRange(-3.f, 3.f), 0.f), Base + FVector(0.f, 0.f, Height - Shape.Min.Z * Scale), FVector(Scale)));
+			Height += Shape.GetSize().Z * Scale + 1.f;
+			Scale *= Rng.FRandRange(0.82f, 0.98f);
+		}
+	}
+	for (const FTransform& Spot : Spots)
+	{
+		const float Size = Spot.GetScale3D().X;
+		AStaticMeshActor* Crate = World->SpawnActor<AStaticMeshActor>(Spot.GetLocation(), Spot.Rotator());
 		if (!Crate)
 		{
 			continue;

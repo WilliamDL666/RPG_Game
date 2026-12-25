@@ -75,7 +75,7 @@ bool AHeroPlayerController::SummonMech()
 	if (!FindStandingSpot(Defaults,Seed,Facing,1010.f,LandingPoint,true) &&
 		!FindStandingSpot(Defaults,Seed,Facing,690.f,LandingPoint,true)) { return false; }
 	const FRotator FacePilot = (Seed - LandingPoint).GetSafeNormal2D().Rotation();
-	const FVector From = LandingPoint + FVector(0,0,2400);
+	const FVector From = LandingPoint + FVector(0,0,APowerEffect::MechSky);
 	if (!Machine.IsValid())
 	{
 		FActorSpawnParameters Params;
@@ -86,13 +86,16 @@ bool AHeroPlayerController::SummonMech()
 	Machine->SetActorEnableCollision(false);
 	Machine->SetActorLocationAndRotation(From,FacePilot);
 	Machine->SetParked(true,true);
-	Machine->SetInvulnerable(1.7f);
+	Machine->SetInvulnerable(3.2f);
+	Machine->PoseArrival(-1.f, 1.f);
 	const float GroundOffset=Machine->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-7.f;
-	APowerEffect::Play(EPowerEffect::Landing,Machine.Get(),LandingPoint-FVector(0,0,GroundOffset),2.64f);
+	APowerEffect::Play(EPowerEffect::Landing,Machine.Get(),LandingPoint-FVector(0,0,GroundOffset),16.f);
+	bMechDown = false;
 	Phase = EBoardPhase::Incoming;
 	PhaseTime = 0.f;
 	Who->GetCameraBoom()->TargetArmLength = 690.f;
 	SetControlRotation(FRotator(10.f,(LandingPoint-Seed).Rotation().Yaw,0.f));
+	if (AHeroCinema* Cam = AHeroCinema::Get(this)) { Cam->Shoot(EHeroShot::Arrival, Who, 4.1f, 1.f, Machine.Get()); }
 	UE_LOG(LogTemp,Log,TEXT("HeroVerse: arrival %s near %s at %s"), *Machine->GetName(),*Who->GetName(),*LandingPoint.ToString());
 	return true;
 }
@@ -350,28 +353,37 @@ void AHeroPlayerController::TickMech(float DeltaTime)
 	AHero_Flyer* M = Machine.Get();
 	if (!M) { return; }
 	PhaseTime += DeltaTime;
-	if (Phase == EBoardPhase::Incoming || Phase == EBoardPhase::Departing)
+	if (Phase == EBoardPhase::Incoming)
 	{
-		const bool bArrive = Phase == EBoardPhase::Incoming;
+		// The same clock as the effect: it waits in the sky, drops like a bomb, holds the crouch, stands up.
+		constexpr float Hit = APowerEffect::MechHit, Rise = APowerEffect::MechRise - Hit;
+		const float Fall = FMath::Clamp((PhaseTime - Hit + APowerEffect::MechFall)/APowerEffect::MechFall,0.f,1.f);
+		M->SetActorLocation(LandingPoint+FVector(0,0,(1.f-FMath::Pow(Fall,1.15f))*APowerEffect::MechSky));
+		if (Fall >= 1.f && !bMechDown)
+		{
+			bMechDown = true;
+			M->TouchDown();
+			if (GetHero()) { GetHero()->CameraKick(14.f); }
+			if (AHeroCinema* Cam = AHeroCinema::Get(this)) { Cam->Slow(.32f,.55f); }
+		}
+		M->PoseArrival(PhaseTime-Hit,Rise);
+		if (PhaseTime >= APowerEffect::MechRise+.65f)
+		{
+			M->SetActorEnableCollision(true);
+			Phase = EBoardPhase::Parked;
+			PhaseTime = 0.f;
+			UE_LOG(LogTemp,Log,TEXT("HeroVerse: parked at %s"),*M->GetActorLocation().ToString());
+		}
+	}
+	else if (Phase == EBoardPhase::Departing)
+	{
 		const float Alpha = FMath::Min(PhaseTime/1.65f,1.f);
-		const float Lift = bArrive ? FMath::Pow(1.f-Alpha,1.55f) : Alpha*Alpha;
-		M->SetActorLocation(LandingPoint+FVector(0,0,Lift*2400.f));
+		M->SetActorLocation(LandingPoint+FVector(0,0,Alpha*Alpha*2400.f));
 		if (Alpha >= 1.f)
 		{
-			if (bArrive)
-			{
-				M->SetActorEnableCollision(true);
-				M->TouchDown();
-				if (GetHero()) { GetHero()->CameraKick(10.f); }
-				Phase = EBoardPhase::Parked;
-				UE_LOG(LogTemp,Log,TEXT("HeroVerse: parked at %s"),*M->GetActorLocation().ToString());
-			}
-			else
-			{
-				M->Destroy();
-				Machine.Reset();
-				Phase = EBoardPhase::Absent;
-			}
+			M->Destroy();
+			Machine.Reset();
+			Phase = EBoardPhase::Absent;
 			PhaseTime = 0.f;
 		}
 	}

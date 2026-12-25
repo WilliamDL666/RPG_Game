@@ -42,6 +42,8 @@ public:
 	FTransform SeatTransform() const;
 	void AnimatePilot(AHeroCharacter* Who, bool bSeat);
 	void TouchDown();
+	/** The pose of the arrival, Seconds after the soles hit (negative: still falling): a landing on one knee and one fist, held, then up. */
+	void PoseArrival(float Seconds, float Rise);
 	virtual void HandleViewToggle() override;
 	/** X: in the air, dive into a ground slam; on the ground, stomp. */
 	virtual void HandleDive(bool bPressed) override;

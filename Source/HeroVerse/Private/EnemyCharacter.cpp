@@ -76,11 +76,22 @@ AEnemyCharacter::AEnemyCharacter()
 	HeavyAttackAnim = HeroCombat::FindMartialAnim(TEXT("attacks_punch_chargestyle"));
 	HitAnims = { HeroCombat::FindMartialAnim(TEXT("hit_light_front")), HeroCombat::FindMartialAnim(TEXT("hit_head_front")),
 		HeroCombat::FindMartialAnim(TEXT("hit_body_front")) };
-	KnockdownAnim = HeroCombat::FindMartialAnim(TEXT("knockdown_down_01"));
-	GetUpAnim = HeroCombat::FindMartialAnim(TEXT("down_rise_Inplace1"));
+	const TPair<const TCHAR*, const TCHAR*> Falls[] = { { TEXT("knockdown_up_03"), TEXT("down_rise_Inplace1") }, { TEXT("knockdown_down_01"), TEXT("down_down_rise_Inplace") },
+		{ TEXT("knockdown_up_03"), TEXT("down_rise_Inplace2") } };
+	for (const auto& Pair : Falls)
+	{
+		UAnimSequence* Fall = HeroCombat::FindMartialAnim(Pair.Key);
+		UAnimSequence* Rise = HeroCombat::FindMartialAnim(Pair.Value);
+		if (Fall && Rise) { FallAnims.Add(Fall); RiseAnims.Add(Rise); }
+	}
 	DeathAnims = { HeroCombat::FindMartialAnim(TEXT("Dead1")), HeroCombat::FindMartialAnim(TEXT("Dead2")),
 		HeroCombat::FindMartialAnim(TEXT("Dead3")), HeroCombat::FindMartialAnim(TEXT("Dead4")) };
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -96.f), FRotator(0.f, -90.f, 0.f));
+	// Hits are traced against the capsule: the bones have no bodies to drag along until the ragdoll, and far ones pose less often.
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetMesh()->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones;
+	GetMesh()->SetGenerateOverlapEvents(false);
+	GetMesh()->bEnableUpdateRateOptimizations = true;
 
 	for (const FGearPiece& Piece : GearPieces)
 	{
@@ -561,19 +572,20 @@ float AEnemyCharacter::ReceiveHit(const FCombatHit& Hit, AActor* Source)
 		// A later hit supersedes both the attack clip and any pending get-up.
 		GetWorldTimerManager().ClearTimer(RiseTimer);
 		// Big hits knock soldiers and gunners off their feet; heavies only stagger.
-		const bool bKnockdown = Kind != EEnemyKind::Heavy && (Hit.Knockback.Z > 300.f || Dealt >= 25.f) && KnockdownAnim;
+		const bool bKnockdown = Kind != EEnemyKind::Heavy && (Hit.Knockback.Z > 300.f || Dealt >= 25.f) && FallAnims.Num() > 0;
 		if (bKnockdown)
 		{
 			StunUntil = FMath::Max(StunUntil, GetWorld()->GetTimeSeconds() + 1.6f);
-			PlayClip(KnockdownAnim, 1.3f, 0.f);
+			const int32 Way = FMath::RandHelper(FallAnims.Num());
+			PlayClip(FallAnims[Way], 1.3f, 0.f);
 			TWeakObjectPtr<AEnemyCharacter> Self(this);
-			GetWorldTimerManager().SetTimer(RiseTimer, [Self]()
+			GetWorldTimerManager().SetTimer(RiseTimer, [Self, Way]()
 			{
 				if (Self.IsValid() && !Self->IsDead())
 				{
-					Self->PlayClip(Self->GetUpAnim, 1.4f, Self->GetUpAnim ? Self->GetUpAnim->GetPlayLength() / 1.4f : 0.2f);
+					Self->PlayClip(Self->RiseAnims[Way], 1.4f, Self->RiseAnims[Way]->GetPlayLength() / 1.4f);
 				}
-			}, 0.9f, false);
+			}, FMath::Max(0.9f, FallAnims[Way]->GetPlayLength() / 1.3f), false);
 		}
 		else if (HitAnims.Num() > 0)
 		{
